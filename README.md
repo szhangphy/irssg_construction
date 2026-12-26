@@ -43,6 +43,14 @@ irssg --integrated-help
 irssg --character-capabilities
 ```
 
+On CPython 3.8 or 3.9, replace the install command above with
+`PIP_CONSTRAINT="$PWD/build_support/legacy-constraints.txt" python -m pip install .`
+for the build backend required by the older phonopy sources. On free-threaded
+CPython, use `python -m pip install "pymatgen==2024.10.3" .` to avoid orjson.
+For 3.15 or free-threaded builds, install the HDF5, libxml2 and libxslt
+development libraries first. These dependency instructions also apply when
+replacing `.` with the path to a wheel.
+
 Alternatively, install the matching wheel from a successful GitHub Actions
 run with `python -m pip install /path/to/irssg-....whl`. The wheel includes
 the native executable, Smith library and symmetry data. No separate cluster

@@ -1,5 +1,5 @@
 include LICENSE README.md README.zh-CN.md meson.build native.json pyproject.toml requirements-paw.txt
-recursive-include build_support *.py
+recursive-include build_support *.py *.txt
 recursive-include lib *.f90
 recursive-include lib/kLittleGroups *
 recursive-include src_pw *.f90

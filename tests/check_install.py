@@ -28,6 +28,9 @@ def run(cwd, *args):
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.returncode:
         print(result.stdout[-8000:], flush=True)
+        for pattern in ("catalogue/raw/*/compute.log", "catalogue/failures.jsonl", "tables/**/ssg.err"):
+            for log in cwd.glob(pattern):
+                print(log.name, log.read_text(errors="replace")[-2000:], flush=True)
         result.check_returncode()
     return result.stdout
 

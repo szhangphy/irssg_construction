@@ -106,7 +106,17 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y libhdf5-dev libxml2-dev libxslt1-dev
           fi
-          python -m pip install wheelhouse/*.whl 2>&1 | tee "$RUNNER_TEMP/install.log"
+          deps=()
+          case "$TARGET" in
+            3.8|3.9)
+              export PIP_CONSTRAINT="$PWD/build_support/legacy-constraints.txt"
+              ;;
+            *t)
+              # This sdist builds from Cython on these ABIs and predates orjson.
+              deps+=("pymatgen==2024.10.3")
+              ;;
+          esac
+          python -m pip install "${deps[@]}" wheelhouse/*.whl 2>&1 | tee "$RUNNER_TEMP/install.log"
           python -m pip check
       - name: Test the installed package and the repository examples
         shell: bash

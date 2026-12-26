@@ -1,0 +1,2 @@
+# The final phonopy sdists for 3.8/3.9 use the old cmake.verbose setting.
+scikit-build-core==0.9.10
