@@ -82,6 +82,7 @@ jobs:
           python -m pip install "cibuildwheel==$builder" twine
           tar -xzf srcdist/*.tar.gz -C srcdist
           export CIBW_BUILD="cp${TARGET/./}-manylinux_x86_64"
+          # cibuildwheel 3.4.1 gates cp313t (only) behind this switch.
           if [[ "$TARGET" == 3.13t ]]; then export CIBW_ENABLE=cpython-freethreading; fi
           python -m cibuildwheel --platform linux --output-dir wheelhouse srcdist/irssg-*/ 2>&1 | tee "$RUNNER_TEMP/wheel.log"
           python -m twine check --strict wheelhouse/*.whl
@@ -104,7 +105,7 @@ jobs:
           python -m pip install --upgrade pip
           if [[ "$TARGET" == *t || "$TARGET" == 3.15 ]]; then
             sudo apt-get update
-            sudo apt-get install -y libhdf5-dev libxml2-dev libxslt1-dev
+            sudo apt-get install -y libhdf5-dev libxml2-dev libxslt1-dev libopenblas-dev gfortran
           fi
           deps=()
           case "$TARGET" in
@@ -113,6 +114,8 @@ jobs:
               ;;
             *t)
               # This sdist builds from Cython on these ABIs and predates orjson.
+              # The latest SciPy releases no longer ship cp313t wheels.
+              export PIP_PREFER_BINARY=1
               deps+=("pymatgen==2024.10.3")
               ;;
           esac

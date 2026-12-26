@@ -1,2 +1,6 @@
-# The final phonopy sdists for 3.8/3.9 use the old cmake.verbose setting.
+# These sources use cmake.verbose and a license table understood by this backend.
+phonopy==2.30.0; python_version == "3.8"
+phonopy==2.36.0; python_version == "3.9"
 scikit-build-core==0.9.10
+# Newer nanobind wheels can install on 3.8 but fail on import.
+nanobind==2.9.2

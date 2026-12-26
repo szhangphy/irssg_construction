@@ -36,8 +36,8 @@ irssg --character-capabilities
 
 CPython 3.8、3.9 的旧版 phonopy 需要兼容的构建工具，上述安装命令改为
 `PIP_CONSTRAINT="$PWD/build_support/legacy-constraints.txt" python -m pip install .`。
-自由线程版改用 `python -m pip install "pymatgen==2024.10.3" .`，避免引入 orjson。
-3.15 或自由线程版需先准备 HDF5、libxml2 和 libxslt 开发库。
+自由线程版改用 `PIP_PREFER_BINARY=1 python -m pip install "pymatgen==2024.10.3" .`，避免引入 orjson。
+3.15 或自由线程版需先准备 HDF5、OpenBLAS、libxml2 和 libxslt 开发库。
 安装 wheel 时也要使用相应的依赖配置，将命令中的 `.` 换为 wheel 路径。
 
 也可用 `python -m pip install /path/to/irssg-....whl` 安装 GitHub Actions
