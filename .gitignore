@@ -27,3 +27,15 @@ test/wann/symm_hr.dat
 src_mom2ssg/ssg_data/*.pkl
 !src_mom2ssg/ssg_data/msg2ssg.pkl
 test/wann/*.dat
+
+# Native build and distribution products
+*.so
+*.whl
+*.egg-info/
+/build/
+/dist/
+/wheelhouse/
+.mesonpy-*/
+
+# Private, site-local historical calculation tables
+/irssg/data/atomic_basis/

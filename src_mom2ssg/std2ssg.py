@@ -1,48 +1,367 @@
-#!/usr/bin/env python3
-"""
-SSG (Spin Space Group) Standardization Module
-
-This module provides functions for standardizing magnetic crystal structures
-according to their Spin Space Group (SSG) symmetry. It handles the conversion
-of magnetic structures to standardized forms for consistent analysis.
-
-Main functionality:
-- Standardize magnetic crystal structures to canonical SSG forms
-- Handle collinear and coplanar magnetic configurations
-- Transform spin orientations to standard reference frames
-- Generate Wyckoff positions for magnetic atoms
-
-Author: MOM2SSG Team
-"""
-
-# Standard library imports
-import sys
-import copy
-import random
-
-# Third-party library imports
-from numpy.linalg import norm, inv, det
+"""Standard SSG cells from a verified affine map. All coordinates act on columns."""
+from itertools import combinations_with_replacement
+from pathlib import Path
+import hashlib
+import json
 import numpy as np
-from spglib import get_symmetry_dataset
-from phonopy import Phonopy
-from phonopy.structure.atoms import PhonopyAtoms
-
-# Local module imports
-from .pos2abr import pos2abr
-from .spintrans import _find_similarity_matrix
-from .find_magprim_unit import find_magprim_unit
-from .getcell import prim_cell, std_cell
-from .poscar_io import read_poscar, write_poscar
-from .SG_isomorphism import find_sg_iso_transform
 from .SG_utils import identify_SG_lattice
-from .load_ssgdata import load_one_ssg, construct_std_operations
-from .find_ssg_operation import findAllOp
-from .wyckoff import get_swyckoff
-from .small_func import *
-from .small_func import _rot_about_axis
+from .affine import independent, identify, index_database
+from .load_ssgdata import construct_std_operations
+from .spatial import OP, I, check_cell, delta, findAllOp, largest, project, require, validate_ops
+from .poscar_io import parse_magnetic_poscar, mcif2cell, read_poscar_no_elements
 
 
-# Removed duplicate function _rot_between - using _rotation_between instead
+def _norm(a):
+    return float(np.max(np.abs(a), initial=0.))
+
+
+def _unit(v):
+    n = np.linalg.norm(v)
+    require(n > 0 and np.isfinite(n), 'Degenerate frame')
+    return v/n
+
+
+def _frame(z):
+    # z is an unoriented normal. Fix the sign and one free azimuth.
+    z = _unit(z)
+    if z[np.argmax(abs(z))] < 0:
+        z = -z
+    x = I[0] if abs(z[0]) <= abs(z[2]) else -I[2]
+    y = _unit(np.cross(z, x))
+    return np.array([np.cross(y, z), y, z])
+
+
+def _proper(Q):
+    require(_norm(Q@Q.T-I) < OP and abs(np.linalg.det(Q)-1.) < OP,
+            'Not a proper rotation')
+    return Q
+
+
+def _intertwiner(U, V):
+    """Orthogonal equivalence from group averaging and polar decomposition."""
+    d = U.shape[-1]
+    def average(X):
+        return np.mean(V@X@U.transpose(0, 2, 1), axis=0)
+
+    # The averaged matrix units span all intertwiners. A nonzero determinant
+    # polynomial of degree d cannot vanish on the full integer simplex |k|<=d.
+    def seeds():
+        yield average(np.eye(d))
+        basis = np.array([average(e) for e in np.eye(d*d).reshape(-1,d,d)])
+        for k in range(1, d+1):
+            for ii in combinations_with_replacement(range(d*d), k):
+                yield basis[list(ii)].sum(axis=0)
+
+    for X in seeds():
+        a, s, b = np.linalg.svd(X)
+        if s[-1] <= OP:
+            continue
+        Q = a@b
+        if _norm(Q@U@Q.T-V) < OP:
+            return Q
+    raise ValueError('No orthogonal intertwiner for the complete spin action')
+
+
+def _spin(q, m, a, proof, tolm):
+    """Rotate moments into the native catalogue frame; never rotate the target."""
+    d = q['dimension']
+    U = np.asarray(q['spin'])
+    V = np.asarray(a['URot'][proof['variant']], float)[proof['labels']]
+    if d == 1:
+        S = _frame(project(m, tolm)[:,0])
+        aligned = 2*largest(m[:,:2]) < tolm
+        require(2*largest(m@S[:2].T) < tolm, 'Off-axis magnetic moment')
+    elif d == 2:
+        # The catalogue plane must have a pointwise fixed normal. When the
+        # fixed subspace has dimension > 1, prefer z, then a projected axis.
+        normal = I[2]
+        if _norm(V@normal-normal) >= OP:
+            fixed = V.mean(axis=0)
+            normal = _unit(fixed[:,np.argmax(np.linalg.norm(fixed,axis=0))])
+        require(_norm(V@normal-normal) < OP, 'No common fixed normal')
+        b = project(m, tolm)
+        src = _frame(np.cross(b[:,0], b[:,1]))
+        dst = _frame(normal)
+        Q = _intertwiner(src[:2]@U@src[:2].T, dst[:2]@V@dst[:2].T)
+        block = np.zeros((3,3))
+        block[:2,:2] = Q
+        block[2,2] = np.linalg.det(Q)
+        S = dst.T@block@src
+        aligned = 2*_norm(m@normal) < tolm
+        require(2*_norm(m@S.T@normal) < tolm, 'Off catalogue spin plane')
+    else:
+        aligned = True
+        S = _intertwiner(U, V)
+        if np.linalg.det(S) < 0:
+            S = -S
+    if aligned and _norm(U-V) < OP:
+        S = I
+    _proper(S)
+    require(_norm(S@U@S.T-V) < OP, 'Spin conjugation failed')
+    return S
+
+
+def _catalogue(a, B, variant):
+    R, t, U = map(np.asarray, construct_std_operations(a, spin_id=variant))
+    C = np.linalg.inv(B)
+    return C@R@B, t@C.T, U
+
+
+def _match(actual, target, index):
+    R, t, U = target
+    counts = np.zeros(len(R), int)
+    residual = np.zeros(3)
+    assignment = []
+    for r, v, u in zip(*actual, strict=True):
+        dist = np.array([np.max(abs(R-r), axis=(1,2)),
+                         np.max(abs(delta(t-v)), axis=1),
+                         np.max(abs(U-u), axis=(1,2))])
+        hits = np.flatnonzero((dist < OP).all(axis=0))
+        require(len(hits) == 1, 'Non-unique or missing standard operation')
+        j = int(hits[0])
+        counts[j] += 1
+        assignment.append(j)
+        residual = np.maximum(residual, dist[:,j])
+    require(np.all(counts == index), 'Incorrect standard-operation multiplicities')
+    return assignment, residual.tolist()
+
+
+def _primitive(cell, tol, tolm):
+    """Find pure translations before looking for the point group.
+
+    An anisotropic supercell can hide rotations of the magnetic lattice.
+    For h pure translations, every translation has order dividing h.
+    The integer column lattice generated by h*I and h*t therefore gives
+    the exact primitive lattice by Hermite reduction, without a cell fit.
+    """
+    from .spatial import spatial_actions, action_error
+    l,x,z,m = cell
+    b = project(m, tolm)
+    v = m@b
+    perp = np.linalg.norm(m-v@b.T,axis=1) if b.shape[1]<3 else np.zeros(len(m))
+    pure = []
+    for R,t,p in spatial_actions(l, x, z, tol):
+        if _norm(R-I) >= OP or largest(m[p]-m) >= tolm:
+            continue
+        a, _, c = np.linalg.svd(v[p].T@v)
+        if _norm(a@c-np.eye(v.shape[1])) < OP and action_error(v,perp,a@c,p) < tolm:
+            pure.append(t)
+    h = len(pure)
+    require(h > 0, 'No identity translation')
+    sites = np.arange(len(z))
+    if h == 1:
+        return cell, I.astype(int), sites, sites
+    from sympy import Matrix, eye
+    from sympy.matrices.normalforms import hermite_normal_form
+    group = dict(RotC=np.repeat(I[None],h,axis=0), TauC=np.asarray(pure),
+                 spin=np.repeat(I[None],h,axis=0))
+    orbits, _ = validate_ops(cell, group, tol, tolm)
+    # The winding of a permutation is integral; summing cancels all site
+    # coordinates. Derive translations from these integers, not a fitted grid.
+    turns = np.rint(x[None]+np.array(pure)[:,None]-x[orbits]).astype(int).sum(axis=1)
+    multiples, remainder = np.divmod(h*turns,len(z))
+    require(not np.any(remainder) and _norm(multiples/h-np.asarray(pure)) < OP,
+            'Inconsistent translation order')
+    H = hermite_normal_form(Matrix(np.vstack((h*I.astype(int),multiples)).T))
+    C = h*H.inv()
+    require(all(t.is_Integer for t in C) and C.det() == h and C*H == h*eye(3),
+            'Invalid pure-translation lattice index')
+    C = np.array(C.tolist(), dtype=int)
+    first = orbits.min(axis=0)
+    reps = sites[first == sites]
+    require(len(reps)*h == len(z) and np.all(first[orbits] == first),
+            'Invalid translation orbit sizes')
+    indices = np.full(len(z), -1, int)
+    indices[reps] = np.arange(len(reps))
+    image = indices[first]
+    require(np.min(image) >= 0 and np.all(np.bincount(image) == h)
+            and np.array_equal(z[reps][image],z), 'Translation orbits mix sites')
+    lp = np.linalg.inv(C).T@l
+    xp = (x[reps]@C.T)%1.
+    require(largest(delta(x@C.T-xp[image])@lp) < tol and
+            largest(m-m[reps][image]) < tolm and
+            project(m[reps],tolm).shape == b.shape, 'Invalid reduced structure')
+    return (lp,xp,z[reps],m[reps]), C, image, reps
+
+
+def _fold(cell, T, b, F, S, image, indices):
+    l,x,z,m = cell
+    L = np.linalg.inv(T).T@l@F.T
+    types = list(dict.fromkeys(z.tolist()))
+    order = np.concatenate([np.flatnonzero(z[indices] == k) for k in types])
+    reps = indices[order]
+    take = np.argsort(order)[image]
+    y = (x[reps]@T.T+b)%1.
+    y[y >= 1.] = 0.
+    require(np.array_equal(z[reps][take],z), 'Invalid species map')
+    return (L, y, z[reps], m[reps]@S.T), take, reps
+
+
+def _text(cell, names, label):
+    l, x, z, m = cell
+    keys = list(dict.fromkeys(z.tolist()))
+    counts = [str(np.count_nonzero(z == k)) for k in keys]
+    def row(v):
+        return ' '.join(format(float(t), '.17g') for t in v)
+    lines = ['IRSSG '+label, '1.0', *map(row, l), ' '.join(names[int(k)] for k in keys),
+             ' '.join(counts), 'Direct', *map(row, np.column_stack((x,m)))]
+    return '\n'.join(lines)+'\n'
+
+
+def _readback(text, names, expected):
+    l, x, labels, symbols, m = parse_magnetic_poscar(text)
+    keys = list(dict.fromkeys(expected[2].tolist()))
+    require(symbols == [names[int(k)] for k in keys], 'Element order changed')
+    z = np.asarray(keys)[np.asarray(labels)-1]
+    result = (l, x, z, m)
+    require(all(np.array_equal(u, v) for u,v in zip(result, expected)),
+            'Non-lossless magnetic POSCAR serialization')
+    return result
+
+
+def _aligned_origin(a, q, B, direct):
+    # Near a standard origin the translation differences form a small
+    # 1-cocycle d(g)=t_std(g)-t(g). Its group mean b solves (I-R_g)b=d(g)
+    # and vanishes along the unconstrained origin directions.
+    R,t,_ = _catalogue(a, B, direct['variant'])
+    offsets = []
+    for r,v in zip(q['RotC'], q['TauC']):
+        hits = (np.max(abs(R-r),axis=(1,2)) < OP) & (np.max(abs(delta(t-v)),axis=1) < OP)
+        require(np.count_nonzero(hits) == 1, 'Ambiguous origin correspondence')
+        offsets.append(delta(t[hits][0]-v))
+    b = np.mean(offsets, axis=0)
+    require(_norm((I-q['RotC'])@b-offsets) < OP, 'No common origin shift')
+    return B@b
+
+
+def transform(cell, names, db, tol=1e-4, tolm=1e-4):
+    """Return validated magnetic POSCARs and a reversible map, without I/O."""
+    cell = check_cell(cell, tol, tolm)
+    l, x, z, m = cell
+    primitive, C, image, indices = _primitive(cell, tol, tolm)
+    q = findAllOp(primitive, tol, tolm)
+    if not isinstance(db, dict):
+        db = index_database(db)
+    label, proof = identify(q, db)
+    key = (q['dimension'], '.'.join(str(q[k]) for k in ('Gnum','Ik','It')), q['Hnum'])
+    a, = [r for r in db[key] if r['ssgNum'] == label]
+    B = identify_SG_lattice(q['Gnum'])[1]@a['superCell']
+    # A valid standard setting is a fixed point, even when the catalogue
+    # has nontrivial normalizers or there are several equivalent origins.
+    direct = independent(a, q, B, np.zeros(3), B, q['dimension'])
+    if direct and np.linalg.det(B)*np.linalg.det(primitive[0]) > 0:
+        s = _aligned_origin(a, q, B, direct)
+        verified = independent(a, q, B, s, B, q['dimension'])
+        require(verified, 'Realigned origin inconsistent with catalogue')
+        proof = dict(verified, A=B.tolist(), shift=s.tolist(), candidates=proof['candidates'])
+    A = np.asarray(proof['A'])
+    T = np.linalg.solve(B, A)
+    b = np.linalg.solve(B, proof['shift'])
+    require(_norm(delta(T)) < OP, 'Nonintegral magnetic basis')
+    T = np.rint(T).astype(int)
+    require(proof['index'] == 1 and abs(round(np.linalg.det(T))) == 1,
+            'Hidden magnetic translations after reduction')
+    index = len(x)//len(indices)
+    # Use the axes of the conventional G cell. Do not idealize its metric.
+    g = primitive[0].T@np.linalg.inv(A)
+    e = _unit(g[:,0])
+    h = _unit(np.cross(e, g[:,1]))
+    F = _proper(np.array([e, np.cross(h, e), h]))
+    S = _spin(q, primitive[3], a, proof, tolm)
+    target = _catalogue(a, B, proof['variant'])
+    R = T@q['RotC']@np.linalg.inv(T)
+    t = q['TauC']@T.T + (I-R)@b
+    assignment, e1 = _match((R,t,S@q['spin']@S.T), target, 1)
+    T = T@C
+    output, take, reps = _fold(cell, T, b, F, S, image, indices)
+    text = _text(output, names, label)
+    output = _readback(text, names, output)
+    L, y, zz, moments = output
+    require(np.linalg.det(L) > 0, 'Left-handed standard basis')
+    lerr = largest(T.T@L@F-l)
+    xerr = largest(delta(x@T.T+b-y[take])@L)
+    merr = largest(moments[take]@S-m)
+    require(lerr < tol and xerr < tol and merr < tolm, 'Site reconstruction failed')
+    q2 = findAllOp(output, tol, tolm)
+    result, _ = identify(q2, db)
+    require(label == result and q['dimension'] == q2['dimension'], 'Re-identification failed')
+    recovered, e2 = _match((q2['RotC'], q2['TauC'], q2['spin']), target, 1)
+    # Check the conventional operations on the actual atoms, independently
+    # of the floating point operations fitted by the symmetry search.
+    perms, catalogue_checks = validate_ops(output, dict(zip(('RotC','TauC','spin'), target)), tol, tolm)
+    original, _ = validate_ops(primitive, q, tol, tolm)
+    pmap = take[indices]
+    require(np.array_equal(pmap[original], perms[assignment][:,pmap]),
+            'Group action does not commute with site map')
+    unrotated = (L, y, zz, m[reps]@F.T)
+    base = _text(unrotated, names, label)
+    _readback(base, names, unrotated)
+    meta = dict(ssg=label, reidentified=result, dimension=int(q['dimension']),
+                input_atoms=len(z), output_atoms=len(zz), index=index,
+                primitive_ops=len(R), output_ops=len(target[0]), primitive_witness=proof,
+                input_to_primitive_C=C.tolist(), primitive_representatives=indices.tolist(),
+                T=T.tolist(), b=b.tolist(), lattice_frame=F.tolist(),
+                spin_frame=S.tolist(), catalogue_spin_frame=I.tolist(),
+                input_to_output=take.tolist(), representatives=reps.tolist(),
+                primitive_to_catalogue=assignment, output_to_catalogue=recovered,
+                catalogue_checks=catalogue_checks, index_base=0, operation_tol=OP, position_tol=tol, moment_tol=tolm,
+                errors=dict(lattice=float(lerr), position=float(xerr), moment=float(merr),
+                            primitive_R_t_U=e1, output_R_t_U=e2))
+    return {'SPOSCAR': text, 'SPOSCAR.spinnorot': base}, meta
+
+
+def _save(files, meta, outdir, symm):
+    # The source-preserving convention never averages positions or spins.
+    if symm:
+        files['SPOSCAR.symm'] = files['SPOSCAR']
+    meta['sha256'] = {k:hashlib.sha256(v.encode()).hexdigest() for k,v in files.items()}
+    files['standardization.json'] = json.dumps(meta, indent=2, allow_nan=False)+'\n'
+    path = Path(outdir)
+    path.mkdir(parents=True, exist_ok=True)
+    for name in files:
+        if (path/name).exists() or (path/name).is_symlink():
+            raise FileExistsError(str(path/name))
+    for name, text in files.items():
+        with (path/name).open('xb') as f:
+            f.write(text.encode())
+    return meta
+
+
+def _structure(filename):
+    if str(filename).lower().endswith('.mcif'):
+        return mcif2cell(filename)
+    return read_poscar_no_elements(filename)
+
+
+def standardize_file(filename, db, incar=None, outdir='.', tol=1e-4, tolm=1e-4):
+    if incar is not None:
+        from pymatgen.core import Element
+        from .initial import initial_cell
+        cell = initial_cell(Path(filename).read_text(), Path(incar).read_text())
+        names = {int(k):Element.from_Z(int(k)).symbol for k in set(cell[2])}
+    else:
+        cell, elements = _structure(filename)
+        names = dict(enumerate(elements, 1))
+    files, meta = transform(cell, names, db, tol, tolm)
+    return _save(files, meta, outdir, True)
+
+
+def standardize_ssg_cell(file_name, ssgnum_in, cell, operations, ssg_list,
+                         tol=1e-4, tolm=1e-4, symm_flag=False, check_flag=True,
+                         outdir='.'):
+    """Compatibility API. An external label is only an assertion, never a selector."""
+    if len(cell) == 5:
+        names = dict(enumerate(cell[3], 1))
+    else:
+        source, elements = _structure(file_name)
+        require(np.array_equal(source[2], cell[2]), 'Inconsistent source species')
+        names = dict(enumerate(elements, 1))
+    files, meta = transform(cell, names, ssg_list, tol, tolm)
+    require(meta['ssg'] == ssgnum_in, 'Supplied group disagrees with input structure')
+    return _save(files, meta, outdir, symm_flag)
+
+
+from .small_func import dedup_vectors, _rot_about_axis, _plane_normal_from_vectors
 
 def align_collinear_to_z(vecs, force_positive=False, zero_tol=1e-5):
     """
@@ -69,7 +388,7 @@ def align_collinear_to_z(vecs, force_positive=False, zero_tol=1e-5):
     nz = np.where(norms > zero_tol)[0]
     if nz.size == 0:
         # All vectors are zero, return identity transformation
-        return np.eye(3), V.copy(), None
+        return V.copy()
     
     # Use the vector with largest magnitude as reference
     ref_idx = int(nz[np.argmax(norms[nz])])
@@ -84,10 +403,11 @@ def align_collinear_to_z(vecs, force_positive=False, zero_tol=1e-5):
     # Optionally force positive z-component
     if force_positive:
         neg = (norms > zero_tol) & (aligned[:, 2] < 0)
-        aligned[neg] *= -1.0
+        if np.any(neg):
+            raise ValueError('Cannot flip individual moments during standardization')
     
-    # Clean up very small values
-    aligned[abs(aligned) < 10*zero_tol] = 0.0
+
+
     return aligned
 
 def deal_collinear_spin(vec):
@@ -123,9 +443,6 @@ def addA(operations):
     Returns:
         array: Nx3 array of auxiliary atom fractional coordinates
     """
-    # Use a fixed seed for reproducible results
-    random.seed()    
-    A_frac = [random.random(), random.random(), random.random()]
     # Use fixed coordinates for consistency
     A_frac = [0.12345, 0.2715333316, 0.417356188543321]
     A_frac_all = []
@@ -139,7 +456,7 @@ def addA(operations):
         A_frac_all.append(A_frac_per)
     
     # Remove duplicate positions
-    A_frac_all = dedup_vectors(A_frac_all)
+    A_frac_all = dedup_vectors(A_frac_all, tol=OP)
     
     return np.array(A_frac_all)
     
@@ -221,346 +538,3 @@ def rotate_coplanar_to_xy(vectors, ref=None, tol=1e-6):
     V_rot = (vectors @ R.T) if np.asarray(vectors).ndim == 2 else (vectors @ R.T).ravel()
     return V_rot
 
-def judge_raw_translation(operations):
-    num_sym = len(operations['spin'])
-    for i in range(num_sym):
-        
-        rot = operations['RotC'][i]
-        if not np.allclose(rot,np.eye(3)):
-            continue
-        
-        srot = operations['spin'][i]
-        
-        if not np.allclose(srot,np.eye(3,dtype=np.float128),atol=1e-3):
-            continue
-        
-        tau = operations['TauC'][i] % 1.0
-        
-        if not np.allclose(tau,np.array([0.0,0.0,0.0]),atol=1e-3):
-            return True
-    return False
-        
-
-def transform_super_cell_(cell,  M, C, tol=1e-4):
-
-    # C = C.T
-    
-    lattice, positions, numbers, elements, mag = cell
-    M = np.asarray(M, float)
-    
-    lattice_new = M.T @ lattice
-
-    P = np.asarray(positions, float)   # Fractional coordinates (row vectors)
-    P_new = wrap01(P @ C.T)
-
-    return [lattice_new, P_new, numbers, elements, mag]
-
-
-
-def standardize_ssg_cell(file_name,ssgnum_in, cell, operations, ssg_list, tol=1e-3,tolm=1e-4,symm_flag=False, check_flag=True):
-    """
-    Standardize a magnetic crystal structure according to its Spin Space Group (SSG).
-    
-    This is the main function that transforms a magnetic crystal structure into its
-    canonical standardized form according to the specified SSG number. The function
-    handles various types of magnetic configurations including collinear and coplanar
-    magnetic moments.
-    
-    Args:
-        ssgnum_in (str): Target SSG number (e.g., '1.1', '1.2L', '1.3P')
-        cell (tuple): Input crystal structure (lattice, positions, numbers, elements, mag)
-        operations (dict): SSG operations dictionary
-        ssg_list (list): List of available SSG data
-        symm_flag (bool): Whether to output symmetric structure
-        check_flag (bool): Whether to perform verification after standardization
-    
-    Returns:
-        tuple: Standardized crystal structure
-        
-    Raises:
-        SystemExit: If standardization fails or verification fails
-        
-    Note:
-        The function performs the following steps:
-        1. Check for raw translations and find magnetic primitive unit if needed
-        2. Add auxiliary atoms for symmetry analysis
-        3. Find isomorphism transformations
-        4. Apply transformations to standardize the structure
-        5. Handle spin standardization (collinear/coplanar)
-        6. Generate Wyckoff positions
-        7. Verify the result (if check_flag=True)
-    """
-    
-    # Step 1: Check for raw translations and prepare cell
-    flag = judge_raw_translation(operations)
-    spg_ssg = ssgnum_in.split('.')[0]  # Extract space group number
-    cell = read_poscar(file_name=file_name)
-    
-    # Find magnetic primitive unit if raw translations are present
-    if flag:
-        cell,_ = find_magprim_unit(cell)
-    
-    # Prepare cell for symmetry analysis (remove elements, keep magnetic moments)
-    cell_ = cell[:-2] + cell[-1:]
-    operations = findAllOp(cell_, tol=tol,tolm=tolm)
-
-    # Standardize the crystal structure
-    spg, cell_std = std_cell(cell,tol=tol)
-
-    # if str(spg) != spg_ssg:
-    if True:
-        A_frac_all = addA(operations)
-        
-        cell_tmp = copy.deepcopy(list(cell))
-        
-        cell_tmp[1] = np.concatenate([cell_tmp[1], A_frac_all], axis=0)
-        cell_tmp[2] += [cell_tmp[2][-1]+1 for i in range(len(A_frac_all))]
-        cell_tmp[3].append('A')
-        cell_tmp[4] = np.concatenate([cell_tmp[4], np.zeros([len(A_frac_all),3])], axis=0)
-        cell = tuple(cell_tmp)
-
-        # write_poscar(cell, 'POSCAR.addA')
-
-        spg, cell_std = std_cell(cell,tol=tol)
-    
-    cell_prim = prim_cell(cell_std,tol=tol)
-    
-    cell_pos2abr,shift = pos2abr(cell_prim)
-
-    unitcell = PhonopyAtoms(
-        cell=cell[0],
-        scaled_positions=cell[1],
-        numbers=cell[2]
-    )
-
-    ph = Phonopy(unitcell, primitive_matrix="auto",symprec=tol)
-    S1 = inv(ph.primitive_matrix)
-    U = ph.symmetry.dataset["std_rotation_matrix"]
-    # print(abs(cell[0] - S1.T@cell_prim[0]@U).max())   # == 0
-    
-    cell2 = list(copy.deepcopy(cell))
-    origin_shift= ph.symmetry.dataset["origin_shift"]
-
-    P = ph.symmetry.dataset["transformation_matrix"]
-
-    cell2[1] = wrap01(cell2[1] + origin_shift@inv(P.T) + shift@inv(S1.T))
-    cell = copy.deepcopy(cell2)
-    
-
-    
-    W = find_sg_iso_transform(eval(spg_ssg))['iso_rot']
-    isotau = find_sg_iso_transform(eval(spg_ssg))['iso_tau']
-
-
-
-    for ssg in ssg_list:
-        ssgnum = ssg['ssgNum']
-        # if 1:
-        if ssgnum == ssgnum_in:
-            ssgdic = load_one_ssg(ssgnum)
-            superCell = ssgdic['superCell']
-            
-            break
-    
-    AClist = []
-    for i,j in zip(W,isotau):
-        C = inv(superCell)@inv(i)@S1
-        
-
-        if np.allclose(det(C),1.0, atol=1e-4):
-            if is_integer_matrix(C, tol=1e-4):
-                A = i
-                for k in j:
-                    AClist.append([A,k,C])
-    
-    if AClist == []:
-        print("Can't find A!!! Standardization failed!!!")
-        sys.exit()
-    
-    rots,taus,spins_all = construct_std_operations(ssgdic)
-    spg = eval(ssgnum_in.split('.')[0])
-    trans_mat_BP_SP = identify_SG_lattice(spg)[1] @ superCell
-    l1 = []
-    
-    for i in range(len(rots)):
-        # print(inv((trans_mat_BP_SP)) @ rots[i] @ trans_mat_BP_SP,(inv(trans_mat_BP_SP) @ taus[i]+0.5)%1.0-0.5)
-        l1.append([inv((trans_mat_BP_SP)) @ rots[i] @ trans_mat_BP_SP,(inv(trans_mat_BP_SP) @ taus[i]+0.5)%1.0-0.5, np.eye(3)])
-        
-    cell_bak = copy.deepcopy(cell)
-    findP = False
-    
-    for comb in AClist:
-        cell = copy.deepcopy(cell_bak)
-        A = comb[0]
-        At = comb[1]
-        C = comb[2]
-        # cell_trans = transform_super_cell(cell, inv(A),C)
-        # cart_trans_mat = cell_prim[0].T @ A @ inv(cell_prim[0].T)
-        cell_trans = transform_super_cell_(cell, inv(S1)@superCell, C)
-        cell_trans[1] = (cell_trans[1] - inv(A@superCell) @ At)%1.0
-        # cell_trans[1] = (cell_trans[1] - inv(superCell.T) @ At)%1.0      
-
-
-        cell_sc_output = copy.deepcopy(list(cell_trans))
-        cell_sc_output[0] = cell_sc_output[0] @ U.T
-        cell_sc_output[-1] = cell_sc_output[-1] @ U.T
-        
-        if 'A' in cell_sc_output[-2]:
-            cell_sc_output[-2].remove('A')
-            A_id = cell_sc_output[2][-1]
-            A_num = 0
-            
-            while cell_sc_output[2][-1] == A_id:
-                A_num += 1
-                del cell_sc_output[2][-1]
-                
-            cell_sc_output[1] = cell_sc_output[1][:-A_num]
-            cell_sc_output[-1] = cell_sc_output[-1][:-A_num]
-        
-        write_poscar(cell_sc_output, 'SPOSCAR.spinnorot')
-
-        #----------------------------------------------------------
-        ###spin
-        if ssgnum_in[-1] == 'L':
-            flagL = True
-        else:
-            flagL = False
-        
-        flagP = False
-        
-        if ssgnum_in[-1] == 'P':
-            try:
-                cell_sc_ = copy.deepcopy(list(cell_sc_output))
-
-                cell_sc_[-1] = rotate_coplanar_to_xy(cell_sc_[-1])
-                
-                cell_sc_output = copy.deepcopy(cell_sc_)
-                flagP = True
-
-            except:
-                flagL = True
-            
-
-        if flagL:
-            cell_sc_ = copy.deepcopy(list(cell_sc_output))
-            cell_sc_[-1] = deal_collinear_spin(cell_sc_[-1])
-                    
-            cell_sc_output = copy.deepcopy(cell_sc_)
-        
-        
-        if not flagL:
-            cell_sc_ = cell_sc_output[:-2] + cell_sc_output[-1:]
-            operations = findAllOp(cell_sc_, tol = tol,tolm=tolm)
-            
-            if operations['QLabel'] == '1' or operations['QLabel'] == '-1':
-                P = np.eye(3)
-                findP = True
-                
-            else:
-                
-                    
-                l2 = []
-                
-                for j in range(len(operations['RotC'])):
-                    # print([operations['RotC'][j],(operations['TauC'][j]+0.5)%1.0-0.5])
-                    l2.append([operations['RotC'][j],(operations['TauC'][j]+0.5)%1.0-0.5,np.eye(3)])
-                    
-                order = l1_order_in_l2(l1, l2, atol=1e-4, rtol=1e-4)
-                
-                if order == False:
-                    # print(compare_lists_with_report(l1,l2, atol=1e-4, rtol=1e-4))
-                    continue
-
-                spin_new = [copy.deepcopy(operations['spin'][j]) for j in order]
-                spin2 = dedup_real_3x3(spin_new, tol=1e-3)
-
-                
-                if flagP and operations['QLabel'] == 'm':
-                    spin1 = [np.eye(3), np.diag([-1,1,1])]
-                    P = _find_similarity_matrix(operations['QLabel'], spin1, spin2, ordered=True)
-                    findP = True
-                else:
-                    for spin_id,spins in enumerate(spins_all):
-                        if spins == []:
-                            continue
-                        spin1 = dedup_real_3x3(spins, tol=1e-3)
-
-                        # print_matlist(spin1)
-                
-                        # print(operations['QLabel'])
-                        
-                        P = _find_similarity_matrix(operations['QLabel'], spin1, spin2, ordered=True)
-                        if P is not None:
-                            findP = True
-                            break
-
-            if not findP:
-                continue
-            else:
-                for i in range(len(cell_sc_output[-1])):
-                    cell_sc_output[-1][i] = P.T@cell_sc_output[-1][i]
-                
-                write_poscar(cell_sc_output, 'SPOSCAR')
-                break
-        else:
-            
-            write_poscar(cell_sc_output, 'SPOSCAR')
-            break
-    
-        
-
-    if (not findP) and (not flagL):
-        print('Spin standardization failed!!! P not found!')
-        sys.exit()
-
-    cell_sc_ = cell_sc_output[:-2] + cell_sc_output[-1:]
-    operations = findAllOp(cell_sc_, tol = tol,tolm=tolm)
-    cell_sc_output_acc,wyckoff = get_swyckoff(cell_sc_output,operations)
-    # output_wyckoff(cell_sc_output_acc, wyckoff, filename='swyckoff.out')
-    
-    if symm_flag:
-        write_poscar(cell_sc_output_acc, 'SPOSCAR.symm')
-    
-    
-    ###check
-    
-    from .MOM2SSG import get_ssg
-    if check_flag:
-    
-        ssg_list, ssgnum_out,operations = get_ssg('SPOSCAR',ssg_list=ssg_list,tol=tol,tolm=tolm)
-        if ssgnum_out != ssgnum_in:
-            print('Warning: the identified SSG number is different from the input one!!! Please check carefully!')
-            sys.exit()
-        
-        else:
-            try:
-                spin_id
-            except:
-                spin_id = 0
-                
-            l1 = []
-            
-            for i in range(len(rots)):
-                if ssgnum_out[-1] == 'L':
-                    l1.append([inv((trans_mat_BP_SP)) @ rots[i] @ trans_mat_BP_SP,(inv(trans_mat_BP_SP) @ taus[i]+0.5)%1.0-0.5, det(spins_all[0][i])*np.eye(3)])
-                elif ssgnum_out[-1] == 'P' and operations['QLabel'] == 'm':
-                    if det(spins_all[0][i]) > 0:
-                        l1.append([inv((trans_mat_BP_SP)) @ rots[i] @ trans_mat_BP_SP,(inv(trans_mat_BP_SP) @ taus[i]+0.5)%1.0-0.5, np.eye(3)])
-                    else:
-                        l1.append([inv((trans_mat_BP_SP)) @ rots[i] @ trans_mat_BP_SP,(inv(trans_mat_BP_SP) @ taus[i]+0.5)%1.0-0.5, np.diag([-1,1,1])])
-                else:
-                    l1.append([inv((trans_mat_BP_SP)) @ rots[i] @ trans_mat_BP_SP,(inv(trans_mat_BP_SP) @ taus[i]+0.5)%1.0-0.5, spins_all[spin_id][i]])
-
-
-            l2 = []
-
-            for j in range(len(operations['RotC'])):
-                if ssgnum_out[-1] == 'L':
-                    l2.append([operations['RotC'][j],(operations['TauC'][j]+0.5)%1.0-0.5, det(operations['spin'][j])*np.eye(3)])
-                else:
-                    l2.append([operations['RotC'][j],(operations['TauC'][j]+0.5)%1.0-0.5, operations['spin'][j]])
-
-            order = l1_order_in_l2(l1, l2, atol=1e-4, rtol=1e-4)
-            if order == False:
-                print('Spin standardize failed!!!')
-    

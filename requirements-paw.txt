@@ -1,0 +1,3 @@
+# Optional all-electron character calculations only.
+ase>=3.22
+PyVaspWfc @ git+https://github.com/QijingZheng/VaspBandUnfolding.git@3f8a6285b538cdec1d896e803e3d0800147fda88

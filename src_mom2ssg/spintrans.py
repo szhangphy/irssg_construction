@@ -5,7 +5,8 @@ from numpy.linalg import eig, norm, det
 from pymatgen.symmetry.groups import PointGroup
 from pymatgen.core import Lattice
 import random
-from .eqvpg2label import get_std_pg
+import re
+from .eqvpg2label import get_std_pg, normalize_eqv_pg_label
 from .small_func import get_rotation,orthonormal_basis_from_vector
 TOL = 1e-4
 
@@ -39,7 +40,7 @@ def solve_Q2_ordered(R2_list, S2_list, atol=TOL):
     Q2 = U @ Vt            
     
     for Qcand in (Q2, -Q2):
-        ok = all(np.allclose(Qcand @ R @ Qcand.T, S, atol=atol)
+        ok = all(np.allclose(Qcand @ R @ Qcand.T, S, atol=atol, rtol=0.0)
                  for R, S in zip(R2_list, S2_list))
         if ok:
             return Qcand
@@ -48,7 +49,7 @@ def solve_Q2_ordered(R2_list, S2_list, atol=TOL):
 
 
 def _match_ok(P, inp_R, std_R, ordered: bool):
-    def close(A,B): return np.allclose(A, B, atol=TOL)
+    def close(A,B): return np.allclose(A, B, atol=TOL, rtol=0.0)
 
     if ordered:
         for i in range(len(inp_R)):
@@ -92,7 +93,7 @@ def axis_from_rot(R: np.ndarray) -> np.ndarray:
 
 def _solve_P_ordered(inp_R, std_R, atol=TOL):
     pairs = [(R, S) for (R, S) in zip(inp_R, std_R)
-             if not np.allclose(R, np.eye(3), atol=atol)]
+             if not np.allclose(R, np.eye(3), atol=atol, rtol=0.0)]
     if len(pairs) < 2:
         pairs = list(zip(inp_R, std_R))
 
@@ -114,7 +115,7 @@ def _solve_P_ordered(inp_R, std_R, atol=TOL):
     
     cands = [P0, -P0]
     for P in cands:
-        if all(np.allclose(P @ inp_R[i] @ P.T, std_R[i], atol=atol) for i in range(len(inp_R))):
+        if all(np.allclose(P @ inp_R[i] @ P.T, std_R[i], atol=atol, rtol=0.0) for i in range(len(inp_R))):
             return P
 
     return None
@@ -124,7 +125,7 @@ def collect_axes(rots):
         axes=[]
         for R in rots:
             if (sgn>0 and det(R)<0) or (sgn<0 and det(R)>0): continue
-            if np.allclose(R, np.eye(3), atol=TOL): continue
+            if np.allclose(R, np.eye(3), atol=TOL, rtol=0.0): continue
             v = axis_from_rot(R)
             if norm(v) < 1e-8: continue
             if not any(np.allclose(v,u,atol=1e-6) or np.allclose(v,-u,atol=1e-6) for u in axes):
@@ -392,14 +393,37 @@ def pg_ops_cartesian(sym: str, *, a=1.0, b=None, c=None, bravais=None):
     return R_cart
 
 
+def _pg_order(symbol):
+    match = re.match(r"^[CDS](\d+)", symbol)
+    if not match:
+        raise ValueError(f"Cannot parse point-group order from {symbol}")
+    return int(match.group(1))
+
+
+def _spin_rotation(operation):
+    """Separate inversion, then extract a unit axis without rounding its components."""
+    from scipy.spatial.transform import Rotation
+    matrix = np.asarray(operation, dtype=float)
+    parity = 1 if det(matrix) > 0 else -1
+    vector = Rotation.from_matrix(parity * matrix).as_rotvec()
+    angle = norm(vector)
+    if angle < 1e-10:
+        return 0., np.array([0., 0., 1.]), parity
+    axis = vector / angle
+    # Fix the sign of an unoriented axis at a half turn.
+    if abs(angle - np.pi) < 1e-9 and axis[np.argmax(np.abs(axis))] < 0:
+        axis = -axis
+    return np.degrees(angle), axis, parity
+
+
 def spin_axis(spin_rot_list,symbol):
-    symbol_sf = get_std_pg(symbol)[1]
+    symbol_sf = get_std_pg(normalize_eqv_pg_label(symbol, spin_rot_list))[1]
     if symbol_sf in ['C1','Ci']:
         axis = [np.array([0,0,1]),np.array([1,0,0])]
         return axis
     element = []
     for i in range(len(spin_rot_list)):
-        element.append(get_rotation(spin_rot_list[i]))
+        element.append(_spin_rotation(spin_rot_list[i]))
         
     axis = []
 
@@ -413,15 +437,12 @@ def spin_axis(spin_rot_list,symbol):
         raise ValueError('Cannot find mirror normal for Cs/C1v spin point group')
     
     if symbol_sf[0] in ['C','S']:   
-          
-        if 'v' in symbol_sf or 'h' in symbol_sf:
-            order = eval(symbol_sf[1:-1])
+        if symbol_sf[0] == 'S':
+            order = _pg_order(symbol_sf) / 2
         elif 's' in symbol_sf:
             order = 2
-        elif 'S' in symbol_sf:
-            order = eval(symbol_sf[1:])/2
         else:
-            order = eval(symbol_sf[1:])
+            order = _pg_order(symbol_sf)
         
         for i in element:
             if i[2] > 0:
@@ -443,15 +464,16 @@ def spin_axis(spin_rot_list,symbol):
                         axis.append(i[1])
                         break
         else:
+            if not axis:
+                raise ValueError(f"Cannot find principal axis for {symbol_sf} spin point group")
             axis.append(orthonormal_basis_from_vector(axis[0])[0])
+        if len(axis) < 2:
+            raise ValueError(f"Cannot find secondary axis for {symbol_sf} spin point group")
         
     elif symbol_sf[0] == 'D':
         
 
-        if 'd' in symbol_sf or 'h' in symbol_sf:
-            order = eval(symbol_sf[1:-1])
-        else:
-            order = eval(symbol_sf[1:])
+        order = _pg_order(symbol_sf)
             
         for i in element:
             if symbol_sf == 'D2d':
@@ -465,10 +487,15 @@ def spin_axis(spin_rot_list,symbol):
                         axis.append(i[1])
                         break
         
+        if not axis:
+            raise ValueError(f"Cannot find principal axis for {symbol_sf} spin point group")
+
         for i in element:
             if abs(180 - i[0]) < 1e-2 and abs(np.dot(i[1],axis[0])) < 1e-2:
                 axis.append(i[1])
                 break
+        if len(axis) < 2:
+            raise ValueError(f"Cannot find secondary axis for {symbol_sf} spin point group")
             
     elif symbol_sf[0] in ['T','I']:
         for i in element:
@@ -476,12 +503,16 @@ def spin_axis(spin_rot_list,symbol):
                 if abs(180 - i[0]) < 1e-2:
                     axis.append(i[1])
                     break
+        if not axis:
+            raise ValueError(f"Cannot find principal axis for {symbol_sf} spin point group")
             
         for i in element:
             if i[2] > 0:
                 if abs(180 - i[0]) < 1e-2 and abs(np.dot(i[1],axis[0])) < 1e-2:
                     axis.append(i[1])
                     break
+        if len(axis) < 2:
+            raise ValueError(f"Cannot find secondary axis for {symbol_sf} spin point group")
     
     elif symbol_sf[0] == 'O':
         for i in element:
@@ -489,12 +520,16 @@ def spin_axis(spin_rot_list,symbol):
                 if abs(90 - i[0]) < 1e-2:
                     axis.append(i[1])
                     break
+        if not axis:
+            raise ValueError(f"Cannot find principal axis for {symbol_sf} spin point group")
             
         for i in element:
             if i[2] > 0:
                 if abs(90 - i[0]) < 1e-2 and abs(np.dot(i[1],axis[0])) < 1e-2:
                     axis.append(i[1])
                     break
+        if len(axis) < 2:
+            raise ValueError(f"Cannot find secondary axis for {symbol_sf} spin point group")
     else:
         print('Unknown point group:',symbol_sf)
     axis[0] = axis[0] / norm(axis[0])

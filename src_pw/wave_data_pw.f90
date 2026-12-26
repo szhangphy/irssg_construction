@@ -3,6 +3,7 @@ module wave_data_pw
     use comms
 
     public ::  read_wavecar
+    public ::  place_scalar_wavecar_in_down_spinor
 
 contains
 
@@ -251,6 +252,17 @@ subroutine read_wavecar(KKK)
 
     return
 end subroutine read_wavecar 
+
+subroutine place_scalar_wavecar_in_down_spinor()
+
+    implicit none
+
+    if (nplane .eq. ncnt) then
+        coeffb(:,1:num_bands) = coeffa(:,1:num_bands)
+        coeffa(:,1:num_bands) = 0.d0
+    endif
+
+end subroutine place_scalar_wavecar_in_down_spinor
 
 
 subroutine bubble_sort_with_index(nband, A, idx)

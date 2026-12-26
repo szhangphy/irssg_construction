@@ -70,6 +70,19 @@ subroutine read_outcar
 
     if (bot_band == 0) bot_band = 1
     if (top_band == 0) top_band = num_bands
+    if (bot_band < 1) then
+        write(6,'(A,I6,A)') 'ERROR: requested bottom band ', bot_band, ' is invalid.'
+        stop 1
+    endif
+    if (top_band < bot_band) then
+        write(6,'(A,I6,A,I6,A)') 'ERROR: requested band range ', bot_band, ' to ', top_band, ' is invalid.'
+        stop 1
+    endif
+    if (top_band > num_bands) then
+        write(6,'(A,I6,A,I6,A)') 'ERROR: requested top band ', top_band, &
+            ' exceeds OUTCAR NBANDS=', num_bands, '. Use VASP band indices for -nb.'
+        stop 1
+    endif
 
     ! read title
     do

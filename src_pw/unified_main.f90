@@ -22,6 +22,10 @@ program irssg
     do while (iarg <= narg)
         call get_command_argument(iarg, arg, lens, stat)
         if (len_trim(arg) == 0) exit
+        if (trim(arg) == '--character-capabilities') then
+            write(*,'(A)') 'IRSSG_CHARACTER_WAVEFUNCTION_MODES_V1 pseudo all-electron'
+            stop
+        endif
         if (trim(arg) == '--wann') then
             use_wann = .true.
         else if (trim(arg) == '--mode') then

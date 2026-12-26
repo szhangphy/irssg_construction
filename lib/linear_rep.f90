@@ -210,7 +210,7 @@ subroutine diag_hermitian(A_in, n, w, Z)
    !==== Locals ====
    complex(dp), allocatable :: work(:)
    real(dp),    allocatable :: rwork(:)
-   complex(dp)              :: work_query
+   complex(dp)              :: work_query(1)
    integer                  :: lwork, info
 
    Z = A_in
@@ -222,7 +222,7 @@ subroutine diag_hermitian(A_in, n, w, Z)
       print *, 'zheev workspace query failed, info=', info
       stop
    end if
-   lwork = int(real(work_query))     
+   lwork = int(real(work_query(1)))     
    allocate(work(lwork))
 
    call zheev('V','U', n, Z, n, w, work, lwork, rwork, info)

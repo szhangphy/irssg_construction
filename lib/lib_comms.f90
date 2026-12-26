@@ -86,7 +86,6 @@ module lib_comms
     integer, allocatable,save :: save_chrct(:,:)
     integer, allocatable,save :: save_numdeg(:,:)
     integer, allocatable,save :: save_numrep(:,:)
-
     ! 1/2   ->  0.5
     ! 1/3   ->  0.333333
     ! u     ->  0.123  : su

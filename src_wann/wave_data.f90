@@ -50,8 +50,11 @@ subroutine get_WF_spin_polarized(spin_case)
     if (spin_case <= 2) then
         call myzheev(num_wann, num_wann, Hk, EE, evec ,info)
         coeffa = czero; coeffb = czero
-        write(*,*)num_sumorb,num_wann
-        coeffa(1:num_sumorb, 1:num_wann) = evec(1:num_sumorb, 1:num_wann)
+        if (spin_case == 1) then
+            coeffa(1:num_sumorb, 1:num_wann) = evec(1:num_sumorb, 1:num_wann)
+        else
+            coeffb(1:num_sumorb, 1:num_wann) = evec(1:num_sumorb, 1:num_wann)
+        endif
 
     else
         call myzheev(num_wann*2, num_wann*2, Hk, EE, evec ,info)

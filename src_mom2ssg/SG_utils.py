@@ -1,80 +1,56 @@
 import numpy as np
 import spglib
 
-
-
 def identify_SG_lattice(gid):
-    # identify Bravais lattice for a given sg, return: Brav_latt
     SGTricP = [1, 2]
     SGMonoP = [3, 4, 6, 7, 10, 11, 13, 14]
     SGMonoB = [5, 8, 9, 12, 15]
-    SGOrthP = [16, 17, 18, 19, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 47,
-               48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62]
+    SGOrthP = [16, 17, 18, 19, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62]
     SGOrthB1 = [20, 21, 35, 36, 37, 63, 64, 65, 66, 67, 68]
     SGOrthB2 = [38, 39, 40, 41]
     SGOrthF = [22, 42, 43, 69, 70]
     SGOrthI = [23, 24, 44, 45, 46, 71, 72, 73, 74]
-    SGTetrP = [75, 76, 77, 78, 81, 83, 84, 85, 86, 89, 90, 91, 92, 93, 94,
-               95, 96, 99, 100, 101, 102, 103, 104, 105, 106, 111, 112,
-               113, 114, 115, 116, 117, 118, 123, 124, 125, 126, 127,
-               128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138]
-    SGTetrI = [79, 80, 82, 87, 88, 97, 98, 107, 108, 109, 110, 119, 120,
-               121, 122, 139, 140, 141, 142]
+    SGTetrP = [75, 76, 77, 78, 81, 83, 84, 85, 86, 89, 90, 91, 92, 93, 94, 95, 96, 99, 100, 101, 102, 103, 104, 105, 106, 111, 112, 113, 114, 115, 116, 117, 118, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138]
+    SGTetrI = [79, 80, 82, 87, 88, 97, 98, 107, 108, 109, 110, 119, 120, 121, 122, 139, 140, 141, 142]
     SGTrigP = [146, 148, 155, 160, 161, 166, 167]
-    SGHexaP = [143, 144, 145, 147, 149, 150, 151, 152, 153, 154, 156,
-               157, 158, 159, 162, 163, 164, 165, 168, 169, 170, 171,
-               172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
-               183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194]
-    SGCubcP = [195, 198, 200, 201, 205, 207, 208, 212, 213, 215, 218,
-               221, 222, 223, 224]
+    SGHexaP = [143, 144, 145, 147, 149, 150, 151, 152, 153, 154, 156, 157, 158, 159, 162, 163, 164, 165, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194]
+    SGCubcP = [195, 198, 200, 201, 205, 207, 208, 212, 213, 215, 218, 221, 222, 223, 224]
     SGCubcF = [196, 202, 203, 209, 210, 216, 219, 225, 226, 227, 228]
     SGCubcI = [197, 199, 204, 206, 211, 214, 217, 220, 229, 230]
-
-    # each row of prim_vec is a primitive base vector, and each column of prim_vec^-1 is a primitive base vec of BZ.
     if gid in SGTricP + SGMonoP + SGOrthP + SGTetrP + SGHexaP + SGCubcP:
         latt = 'P'
-        prim_vec = np.array([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]])
+        prim_vec = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     elif gid in SGMonoB + SGOrthB1:
         latt = 'B'
-        prim_vec = np.array([[1. / 2, -1. / 2, 0.], [1. / 2, 1. / 2, 0.], [0., 0., 1.]])
+        prim_vec = np.array([[1.0 / 2, -1.0 / 2, 0.0], [1.0 / 2, 1.0 / 2, 0.0], [0.0, 0.0, 1.0]])
     elif gid in SGOrthB2:
         latt = 'B2'
-        prim_vec = np.array([[1., 0., 0.], [0., 1. / 2, 1. / 2], [0., -1. / 2, 1. / 2]])
+        prim_vec = np.array([[1.0, 0.0, 0.0], [0.0, 1.0 / 2, 1.0 / 2], [0.0, -1.0 / 2, 1.0 / 2]])
     elif gid in SGOrthI + SGTetrI + SGCubcI:
         latt = 'I'
-        prim_vec = np.array([[-1. / 2, 1. / 2, 1. / 2], [1. / 2, -1. / 2, 1. / 2], [1. / 2, 1. / 2, -1. / 2]])
+        prim_vec = np.array([[-1.0 / 2, 1.0 / 2, 1.0 / 2], [1.0 / 2, -1.0 / 2, 1.0 / 2], [1.0 / 2, 1.0 / 2, -1.0 / 2]])
     elif gid in SGOrthF + SGCubcF:
         latt = 'F'
-        prim_vec = np.array([[0., 1. / 2, 1. / 2], [1. / 2, 0., 1. / 2], [1. / 2, 1. / 2, 0.]])
+        prim_vec = np.array([[0.0, 1.0 / 2, 1.0 / 2], [1.0 / 2, 0.0, 1.0 / 2], [1.0 / 2, 1.0 / 2, 0.0]])
     elif gid in SGTrigP:
         latt = 'R'
-        prim_vec = np.array([[2. / 3, 1. / 3, 1. / 3], [-1. / 3, 1. / 3, 1. / 3], [-1. / 3, -2. / 3, 1. / 3]])
+        prim_vec = np.array([[2.0 / 3, 1.0 / 3, 1.0 / 3], [-1.0 / 3, 1.0 / 3, 1.0 / 3], [-1.0 / 3, -2.0 / 3, 1.0 / 3]])
     else:
         raise ValueError('Wrong gid!', gid)
-    # return transposed prim_vec, i.e., each col a prim vector
-    return latt, prim_vec.T
-
+    return (latt, prim_vec.T)
 
 def generate_coord(rot_list, tau_list):
-    # generate coord list using {rot|tau}, starting from a given generic position
-    gen_pts = [np.array([0.1722, 0.6933, 0.9344]),
-                np.array([0.8399, 0.5677, 0.0655]),
-                np.array([0.1234, 0.4567, 0.0876]),
-                np.array([0.2468, 0.5721, 0.7834])]
+    gen_pts = [np.array([0.1722, 0.6933, 0.9344]), np.array([0.8399, 0.5677, 0.0655]), np.array([0.1234, 0.4567, 0.0876]), np.array([0.2468, 0.5721, 0.7834])]
     pos_list = []
     for R, t in zip(rot_list, tau_list):
         for p in gen_pts:
-           #pos_list.append(latt_home(R @ p + t))
             pos_list.append(R @ p + t)
-
-    return pos_list, len(gen_pts)
-
-
+    return (pos_list, len(gen_pts))
 
 def gen_generators(Gid):
+
     def comb(*ops):
         return [sum(values) for values in zip(*ops)]
-    # ops = [det, axis_x, axis_y, axis_z, angel, taux, tauy, tauz]
     E = [1, 0, 0, 1, 0, 0, 0, 0]
     P = [-1, 0, 0, 1, 0, 0, 0, 0]
     C2z = [1, 0, 0, 1, 180, 0, 0, 0]
@@ -97,16 +73,16 @@ def gen_generators(Gid):
     Mx = [-1, 1, 0, 0, 180, 0, 0, 0]
     My = [-1, 0, 1, 0, 180, 0, 0, 0]
     Mxy = [-1, 1, 1, 0, 180, 0, 0, 0]
-    taux = [0,0,0,0,0,0.5,0,0]
-    tauy = [0,0,0,0,0,0,0.5,0]
-    tauz = [0,0,0,0,0,0,0,0.5]
-    Fz = [0,0,0,0,0,0,0,0.25]
-    Fxy = [0,0,0,0,0,0.25,0.25,0]
-    Fxz = [0,0,0,0,0,0.25,0,0.25]
-    Fyz = [0,0,0,0,0,0,0.25,0.25]
-    Fxyz = [0,0,0,0,0,0.25,0.25,0.25]
-    tau6 = [0,0,0,0,0,0,0,1/6]
-    tau3 = [0,0,0,0,0,0,0,1/3]
+    taux = [0, 0, 0, 0, 0, 0.5, 0, 0]
+    tauy = [0, 0, 0, 0, 0, 0, 0.5, 0]
+    tauz = [0, 0, 0, 0, 0, 0, 0, 0.5]
+    Fz = [0, 0, 0, 0, 0, 0, 0, 0.25]
+    Fxy = [0, 0, 0, 0, 0, 0.25, 0.25, 0]
+    Fxz = [0, 0, 0, 0, 0, 0.25, 0, 0.25]
+    Fyz = [0, 0, 0, 0, 0, 0, 0.25, 0.25]
+    Fxyz = [0, 0, 0, 0, 0, 0.25, 0.25, 0.25]
+    tau6 = [0, 0, 0, 0, 0, 0, 0, 1 / 6]
+    tau3 = [0, 0, 0, 0, 0, 0, 0, 1 / 3]
     if Gid == 1:
         label = ['1']
         ops = [E]
@@ -139,19 +115,19 @@ def gen_generators(Gid):
         ops = [C2y, My]
     if Gid == 11:
         label = ['2_1', 'm']
-        ops = [[1, 0, 1, 0, 180, 0, 0.5, 0],[-1, 0, 1, 0, 180, 0, 0.5, 0]]
+        ops = [[1, 0, 1, 0, 180, 0, 0.5, 0], [-1, 0, 1, 0, 180, 0, 0.5, 0]]
     if Gid == 12:
         label = ['2', 'm']
         ops = [C2y, My]
     if Gid == 13:
         label = ['2', 'c']
-        ops = [[1, 0, 1, 0, 180, 0, 0, 0.5],[-1, 0, 1, 0, 180, 0, 0, 0.5]]
+        ops = [[1, 0, 1, 0, 180, 0, 0, 0.5], [-1, 0, 1, 0, 180, 0, 0, 0.5]]
     if Gid == 14:
         label = ['2_1', 'c']
-        ops = [[1, 0, 1, 0, 180, 0, 0.5, 0.5],[-1, 0, 1, 0, 180, 0, 0.5, 0.5]]
+        ops = [[1, 0, 1, 0, 180, 0, 0.5, 0.5], [-1, 0, 1, 0, 180, 0, 0.5, 0.5]]
     if Gid == 15:
         label = ['2', 'c']
-        ops = [[1, 0, 1, 0, 180, 0, 0, 0.5],[-1, 0, 1, 0, 180, 0, 0, 0.5]]
+        ops = [[1, 0, 1, 0, 180, 0, 0, 0.5], [-1, 0, 1, 0, 180, 0, 0, 0.5]]
     if Gid == 16:
         label = ['2', '2', '2']
         ops = [C2x, C2y, C2z]
@@ -173,7 +149,7 @@ def gen_generators(Gid):
     if Gid == 24:
         label = ['2_1', '2_1', '2_1']
         ops = [[1, 1, 0, 0, 180, 0.5, 0.5, 0], [1, 0, 1, 0, 180, 0, 0.5, 0.5], [1, 0, 0, 1, 180, 0.5, 0, 0.5]]
-    if Gid == 25 or Gid == 35 or Gid == 38 or Gid == 42 or Gid == 44:
+    if Gid == 25 or Gid == 35 or Gid == 38 or (Gid == 42) or (Gid == 44):
         label = ['m', 'm', '2']
         ops = [Mx, My, C2z]
     if Gid == 26 or Gid == 36:
@@ -215,7 +191,7 @@ def gen_generators(Gid):
     if Gid == 43:
         label = ['d', 'd', '2']
         ops = [comb(Mx, Fxyz), comb(My, Fxyz), C2z]
-    if Gid == 47 or Gid == 65 or Gid == 69 or Gid == 71:
+    if Gid == 47 or Gid == 65 or Gid == 69 or (Gid == 71):
         label = ['m', 'm', 'm']
         ops = [Mx, My, Mz]
     if Gid == 48:
@@ -281,7 +257,6 @@ def gen_generators(Gid):
     if Gid == 74:
         label = ['m', 'm', 'a']
         ops = [comb(Mx), comb(My, tauy), comb(Mz, tauy)]
-    # tetragonal part
     if Gid == 75 or Gid == 79:
         label = ['4']
         ops = [C4z]
@@ -459,7 +434,6 @@ def gen_generators(Gid):
     if Gid == 142:
         label = ['4_1', 'a', 'c', 'd']
         ops = [comb(C4z, Fxyz, tauy), comb(Mz, taux, tauz), comb(Mx, tauz), comb(Mxy, taux, Fxyz)]
-    # trigonal part
     if Gid == 143 or Gid == 146:
         label = ['3']
         ops = [C3z]
@@ -529,7 +503,6 @@ def gen_generators(Gid):
     if Gid == 167:
         label = ['-3', 'c']
         ops = [PC3z, comb(Mx, tauz)]
-    # hexagonal part
     if Gid == 168:
         label = ['6']
         ops = [C6z]
@@ -611,7 +584,6 @@ def gen_generators(Gid):
     if Gid == 194:
         label = ['6_3', 'm', 'm', 'c']
         ops = [comb(PC6z, tauz), comb(Mz, tauz), Mx, comb(MTri, tauz)]
-    # hexagonal part
     if Gid == 195 or Gid == 196 or Gid == 197:
         label = ['2', '3']
         ops = [C2x, C3h]
@@ -681,9 +653,7 @@ def gen_generators(Gid):
     if Gid == 230:
         label = ['a', '-3', 'd']
         ops = [comb(Mx, taux, tauy), PC3h, comb(Mxy, Fxyz, tauy, tauz)]
-    return label, ops
-
-
+    return (label, ops)
 
 def sg_symbol_from_number(sg_number: int) -> str:
     """
@@ -696,17 +666,15 @@ def sg_symbol_from_number(sg_number: int) -> str:
         str: International space group symbol (short form)
     """
     if not isinstance(sg_number, int) or sg_number < 1 or sg_number > 230:
-        raise ValueError(f"Invalid space group number: {sg_number}. Must be integer between 1-230.")
-    
+        raise ValueError(f'Invalid space group number: {sg_number}. Must be integer between 1-230.')
     for hall in range(1, 531):
         t = spglib.get_spacegroup_type(hall)
         if t is None:
             continue
-        number = getattr(t, "number", t["number"])
+        number = getattr(t, 'number', t['number'])
         if number == sg_number:
-            return getattr(t, "international_short", t["international_short"])
-    
-    raise ValueError(f"Space group number {sg_number} not found in spglib database.")
+            return getattr(t, 'international_short', t['international_short'])
+    raise ValueError(f'Space group number {sg_number} not found in spglib database.')
 
 def identity_tau(tau1, tau2, supercell, gid):
     """
@@ -726,39 +694,24 @@ def identity_tau(tau1, tau2, supercell, gid):
             - is_identical: Boolean indicating if vectors are identical
             - l1, l2, l3: Integer coefficients if identical, 0 otherwise
     """
-    # Get primitive basis vectors for the space group
-    prim_vec = identify_SG_lattice(gid)[1]  # each col is a prim basis vector   
-    
-    # Extract supercell basis vectors
-    t1 = np.array([supercell[0][0], supercell[1][0], supercell[2][0]]) 
-    t2 = np.array([supercell[0][1], supercell[1][1], supercell[2][1]]) 
+    prim_vec = identify_SG_lattice(gid)[1]
+    t1 = np.array([supercell[0][0], supercell[1][0], supercell[2][0]])
+    t2 = np.array([supercell[0][1], supercell[1][1], supercell[2][1]])
     t3 = np.array([supercell[0][2], supercell[1][2], supercell[2][2]])
-    
-    # Transform to primitive coordinates
     s1 = prim_vec @ t1
     s2 = prim_vec @ t2
     s3 = prim_vec @ t3
-    
-    # Set up linear system: A * [l1, l2, l3] = tau1 - tau2
-    A = np.array([[s1[0], s2[0], s3[0]], 
-                  [s1[1], s2[1], s3[1]], 
-                  [s1[2], s2[2], s3[2]]])
+    A = np.array([[s1[0], s2[0], s3[0]], [s1[1], s2[1], s3[1]], [s1[2], s2[2], s3[2]]])
     B = tau1 - tau2
-    
     try:
         solve = np.linalg.solve(A, B)
-        l1, l2, l3 = solve[0], solve[1], solve[2]
-        
-        # Check if solutions are integers
+        l1, l2, l3 = (solve[0], solve[1], solve[2])
         for l in [l1, l2, l3]:
-            if np.abs(l - np.round(l)) > 1e-4:
+            if np.abs(l - np.round(l)) > 0.01:
                 return [False, 0, 0, 0]
-        
         return [True, int(round(l1)), int(round(l2)), int(round(l3))]
     except np.linalg.LinAlgError:
         return [False, 0, 0, 0]
-    
-    
 if __name__ == '__main__':
     gens = gen_generators(200)
     print(gens)

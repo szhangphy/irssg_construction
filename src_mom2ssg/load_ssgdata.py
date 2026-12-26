@@ -15,7 +15,7 @@ Main functionality:
 Author: MOM2SSG Team
 """
 
-import os
+from pathlib import Path
 import pickle
 import numpy as np
 def load_ssg_list():
@@ -23,7 +23,7 @@ def load_ssg_list():
     Load the complete list of SSG data from the pickle file.
     
     This function loads all available Spin Space Group data from the identify.pkl file
-    located in the ssg_data directory. The pickle file contains a list of dictionaries,
+    shared with GMTQC. The pickle file contains a list of dictionaries,
     each representing a different SSG with its symmetry operations and properties.
     
     Returns:
@@ -40,16 +40,13 @@ def load_ssg_list():
         FileNotFoundError: If the identify.pkl file is not found
         pickle.PickleError: If the pickle file is corrupted or invalid
     """
-    # Get the directory containing this script
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    # Construct path to the SSG data file
-    pkl_file_path = os.path.join(script_dir, 'ssg_data', 'identify.pkl')
-    
-    # Load the SSG data from pickle file
-    with open(pkl_file_path, 'rb') as f:
-        ssg_list = pickle.load(f)
-    
-    return ssg_list
+    here = Path(__file__).resolve()
+    database = here.parents[1] / 'engine' / 'GMTQC' / 'src' / 'identify.pkl'
+    if not database.is_file():
+        # Older standalone source trees use a local unpacked copy.
+        database = here.parent / 'ssg_data' / 'identify.pkl'
+    with database.open('rb') as f:
+        return pickle.load(f)
 
 def load_one_ssg(ssgnum):
     """
@@ -75,21 +72,8 @@ def load_one_ssg(ssgnum):
         >>> print(ssg_data['ssgNum'])
         '1.1'
     """
-    # Get the directory containing this script
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    # Construct path to the SSG data file
-    file = os.path.join(script_dir, 'ssg_data', 'identify.pkl')
-    
-    # Check if the data file exists
-    if not os.path.exists(file):
-        raise FileNotFoundError(f"SSG data file not found: {file}")
-    
-    # Load the complete SSG data list
-    with open(file, 'rb') as f:
-        ssg_list = pickle.load(f)
-    
     # Search for the specific SSG number
-    for ssg in ssg_list:
+    for ssg in load_ssg_list():
         if ssg['ssgNum'] == ssgnum:
             return ssg
     

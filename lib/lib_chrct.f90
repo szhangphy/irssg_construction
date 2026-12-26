@@ -3,14 +3,17 @@ module chrct
     use lib_comms
     implicit none 
 
+    integer, allocatable, save :: paw_keys(:,:)
+    complex(dp), allocatable, save :: paw_values(:)
+
 contains
 
-subroutine irssg_chrct(num_sym, SU2, &
+    subroutine irssg_chrct(num_sym, SU2, &
                        num_bands, bot_band, top_band, ene_bands, &
                        dim_basis, num_basis, & 
                        coeffup_basis, coeffdn_basis, & 
                        chrct_sum, deg_set, numdeg_set, &
-                       map_mat, map_vec, G_phase_pw, tolE_)
+                       map_mat, map_vec, G_phase_pw, tolE_, knum_, operation_indices_)
 
     !!! This subroutine calculates the characters
     !!! from bot_band to top_band on one kpoints for all operations.
@@ -33,6 +36,7 @@ subroutine irssg_chrct(num_sym, SU2, &
     integer,     intent(out) :: numdeg_set(num_bands)
 
     real(dp), optional,    intent(in)  :: tolE_
+    integer, optional, intent(in) :: knum_, operation_indices_(num_sym)
 
 
     complex(dp), intent(in), optional :: map_mat(dim_basis,dim_basis,num_sym)
@@ -44,12 +48,13 @@ subroutine irssg_chrct(num_sym, SU2, &
     complex(dp) :: csum
     integer  :: m
     complex(dp) :: gphase
+    logical :: paw_handled
 
     complex(dp) :: coeffup_norm(dim_basis, num_bands)
     complex(dp) :: coeffdn_norm(dim_basis, num_bands)
 
-    complex(dp) :: coeffup_tmp(dim_basis, MAXDG)
-    complex(dp) :: coeffdn_tmp(dim_basis, MAXDG)
+    complex(dp), allocatable :: coeffup_tmp(:,:)
+    complex(dp), allocatable :: coeffdn_tmp(:,:)
 
     real(dp) :: tolE
     if (present(tolE_)) then 
@@ -97,12 +102,22 @@ subroutine irssg_chrct(num_sym, SU2, &
 
             if (save_kcount <= MAXKSAVE) save_numdeg(i,save_kcount) = num_deg 
         enddo 
+
+        paw_handled = .false.
+        if (present(knum_) .and. present(operation_indices_)) then
+            call read_paw_characters(knum_, iband, num_deg, num_sym, operation_indices_, &
+                                     chrct_sum(iband,1:num_sym), paw_handled)
+        endif
+        if (paw_handled) then
+            do j = iband+1, iband+num_deg-1
+                chrct_sum(j,1:num_sym) = chrct_sum(iband,1:num_sym)
+            enddo
+            iband = iband + num_deg
+            cycle
+        endif
         
-        if (num_deg > MAXDG) then 
-            write(6, '(A,I3)') "WARNING: num_deg is larger than MAXDG for the band:", iband
-            iband = iband + num_deg 
-            cycle 
-        endif 
+        allocate(coeffup_tmp(dim_basis, num_deg))
+        allocate(coeffdn_tmp(dim_basis, num_deg))
 
         ! for each operations in little group
         do iope = 1, num_sym
@@ -157,11 +172,62 @@ subroutine irssg_chrct(num_sym, SU2, &
 
         enddo ! iope
 
+        deallocate(coeffup_tmp)
+        deallocate(coeffdn_tmp)
+
         iband = iband + num_deg 
 
     ENDDO ! while  
 
 end subroutine irssg_chrct
+
+subroutine read_paw_characters(knum, band, dimension, num_sym, operation_indices, characters, handled)
+    integer, intent(in) :: knum, band, dimension, num_sym, operation_indices(num_sym)
+    complex(dp), intent(out) :: characters(num_sym)
+    logical, intent(out) :: handled
+    character(len=4096) :: path
+    character(len=64) :: header
+    integer :: status, length, unit, count, row, op, match_row, matches
+    real(dp) :: re, im
+
+    handled = .false.
+    call get_environment_variable('IRSSG_PAW_CHARACTER_TABLE', path, length=length, status=status)
+    if (status == 1 .or. length == 0) return
+    if (status /= 0) error stop 'Invalid PAW character table path.'
+    if (.not. allocated(paw_keys)) then
+        open(newunit=unit, file=trim(path), status='old', action='read', iostat=status)
+        if (status /= 0) error stop 'Cannot open PAW character table; no pseudo fallback.'
+        read(unit,'(A)',iostat=status) header
+        if (status /= 0) error stop 'Cannot read PAW character table header.'
+        if (trim(header) /= 'IRSSG_PAW_CHARACTERS_V1') error stop 'Invalid PAW character table version.'
+        read(unit,*,iostat=status) count
+        if (status /= 0) error stop 'Cannot read PAW character table size.'
+        if (count <= 0) error stop 'Empty PAW character table.'
+        allocate(paw_keys(4,count), paw_values(count))
+        do row = 1, count
+            read(unit,*,iostat=status) paw_keys(:,row), re, im
+            if (status /= 0) error stop 'Incomplete PAW character table.'
+            paw_values(row) = cmplx(re,im,dp)
+        enddo
+        close(unit)
+        write(*,'(A)') 'Character wavefunctions: all-electron (PAW augmentation)'
+        write(180,'(A)') 'Character wavefunctions: all-electron (PAW augmentation)'
+    endif
+    do op = 1, num_sym
+        matches = 0
+        match_row = 0
+        do row = 1, size(paw_values)
+            if (paw_keys(1,row) /= knum .or. paw_keys(2,row) /= band) cycle
+            if (paw_keys(4,row) /= operation_indices(op)) cycle
+            if (paw_keys(3,row) /= dimension) error stop 'PAW/native band grouping differs.'
+            matches = matches + 1
+            match_row = row
+        enddo
+        if (matches /= 1) error stop 'Missing/duplicate PAW character; no pseudo fallback.'
+        characters(op) = paw_values(match_row)
+    enddo
+    handled = .true.
+end subroutine read_paw_characters
 
 
 subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_band, top_band,EE,&
@@ -216,11 +282,13 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
     nir = irrep_num
     ! chrct_phase(:,:) = conjg(chrct_set(:,:))
     chrct_phase(:,:) = chrct_set(:,1:num_litt_group_unitary)
-    do iope = 1, num_litt_group_unitary
-        kope = iope
-        ! chrct_phase(:,kope) = chrct_phase(:,kope)*conjg(kphase(kope))*conjg(kphase_difftau(kope))
-        chrct_phase(:,kope) = chrct_phase(:,kope)*kphase(kope)!*kphase_difftau(kope)
-    enddo 
+    ! PAW table entries already contain the full Bloch translation phase.
+    if (.not. allocated(paw_keys)) then
+        do iope = 1, num_litt_group_unitary
+            kope = iope
+            chrct_phase(:,kope) = chrct_phase(:,kope)*kphase(kope)
+        enddo
+    endif
 
     iband = bot_band 
     do while (iband <= top_band) 
@@ -249,7 +317,7 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
 #endif
 
             write(*,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
-            write(180,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
+            write(180,'(1I4,1I3,1X,1ES24.16E3,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
             record = iband
 
             if(num_litt_group_unitary<=6) then
@@ -285,9 +353,9 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
 
             do jl = 1, num_litt_group_unitary
                 if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'+',aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'+',aimag(chrct_phase(iband,jl)),'i'
                 else
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'-',-aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'-',-aimag(chrct_phase(iband,jl)),'i'
                 endif
             enddo
 
@@ -324,7 +392,7 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
 #endif
             
             write(*,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
-            write(180,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
+            write(180,'(1I4,1I3,1X,1ES24.16E3,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
             record = iband
 
             if(num_litt_group_unitary<=6) then
@@ -359,9 +427,9 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
             ! write(180,'(1I4,A,1E12.4E2,A)',advance='no')iband,' ',EE(iband),' '
             do jl = 1, num_litt_group_unitary
                 if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'+',aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'+',aimag(chrct_phase(iband,jl)),'i'
                 else
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'-',-aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'-',-aimag(chrct_phase(iband,jl)),'i'
                 endif
             enddo
 
@@ -405,7 +473,7 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
 #endif
 
             write(*,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
-            write(180,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
+            write(180,'(1I4,1I3,1X,1ES24.16E3,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
             record = iband
 
             if(num_litt_group_unitary<=6) then
@@ -441,9 +509,9 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
             ! write(180,'(1I4,A,1E12.4E2,A)',advance='no')iband,' ',EE(iband),' '
             do jl = 1, num_litt_group_unitary
                 if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'+',aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'+',aimag(chrct_phase(iband,jl)),'i'
                 else
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'-',-aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'-',-aimag(chrct_phase(iband,jl)),'i'
                 endif
             enddo
 
@@ -490,7 +558,7 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
 #endif
 
             write(*,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
-            write(180,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
+            write(180,'(1I4,1I3,1X,1ES24.16E3,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
             record = iband
 
             if(num_litt_group_unitary<=6) then
@@ -526,9 +594,9 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
 
             do jl = 1, num_litt_group_unitary
                 if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'+',aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'+',aimag(chrct_phase(iband,jl)),'i'
                 else
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'-',-aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'-',-aimag(chrct_phase(iband,jl)),'i'
                 endif
             enddo
 
@@ -545,7 +613,7 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
 #endif
 
             write(*,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
-            write(180,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
+            write(180,'(1I4,1I3,1X,1ES24.16E3,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
             record = iband
 
             if(num_litt_group_unitary<=6) then
@@ -581,9 +649,9 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
             ! write(180,'(1I4,A,1E12.4E2,A)',advance='no')iband,' ',EE(iband),' '
             do jl = 1, num_litt_group_unitary
                 if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'+',aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'+',aimag(chrct_phase(iband,jl)),'i'
                 else
-                    write(180,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'-',-aimag(chrct_phase(iband,jl))+1e-6,'i'
+                    write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'-',-aimag(chrct_phase(iband,jl)),'i'
                 endif
             enddo
 
@@ -594,6 +662,94 @@ subroutine irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,bot_ba
     enddo
 
 endsubroutine
+
+
+subroutine irssg_raw_characters(num_litt_group_unitary,litt_group_unitary,num_bands,bot_band, top_band,EE,&
+                            chrct_set, deg_set, numdeg_set, kphase, numreps_set)
+    integer, intent(in)            :: num_litt_group_unitary
+    integer, intent(in)            :: litt_group_unitary(num_litt_group_unitary)
+    integer, intent(in)            :: num_bands
+    integer, intent(in)            :: bot_band, top_band
+    complex(dp), intent(in)        :: chrct_set(num_bands, MAXSYM)
+    complex(dp), intent(in)        :: kphase(num_litt_group_unitary)
+    integer,     intent(in)        :: deg_set(num_bands)
+    integer,     intent(in)        :: numdeg_set(num_bands)
+    integer,     intent(out)       :: numreps_set(num_bands)
+    real(dp), intent(in)           :: EE(num_bands)
+
+    integer :: kope, iope
+    complex(dp) :: chrct_phase(num_bands, num_litt_group_unitary)
+    integer :: iband
+    integer :: jl
+    character(len=40) :: fmt
+
+    numreps_set = 0
+    write(fmt,'(I0)')num_litt_group_unitary
+
+    write(*,*)
+    write(*,'(A)',advance='no')' bnd ndg    eigval'
+    write(180,'(A)',advance='no')' bnd ndg    eigval'
+    write(180,'(1I10,'//trim(adjustl(fmt))//'I13)')litt_group_unitary(1:num_litt_group_unitary)
+    if (num_litt_group_unitary<=6) then
+        write(*,'(1I10,'//trim(adjustl(fmt))//'I13)')litt_group_unitary(1:num_litt_group_unitary)
+    else
+        write(*,'(1I10,2I13,A,1I11,2I13)')litt_group_unitary(1),litt_group_unitary(2:3),'        ... ...',litt_group_unitary(num_litt_group_unitary-2:num_litt_group_unitary)
+    endif
+
+    chrct_phase(:,:) = chrct_set(:,1:num_litt_group_unitary)
+    if (.not. allocated(paw_keys)) then
+        do iope = 1, num_litt_group_unitary
+            kope = iope
+            chrct_phase(:,kope) = chrct_phase(:,kope)*kphase(kope)
+        enddo
+    endif
+
+    iband = bot_band
+    do while (iband <= top_band)
+        write(*,'(1I4,1I3,1E12.4E2,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
+        write(180,'(1I4,1I3,1X,1ES24.16E3,A)',advance='no')iband,nint(real(chrct_phase(iband,1))),EE(iband),' '
+
+        if(num_litt_group_unitary<=6) then
+            do jl = 1, num_litt_group_unitary
+                if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
+                    write(*,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'+',aimag(chrct_phase(iband,jl))+1e-6,'i'
+                else
+                    write(*,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'-',-aimag(chrct_phase(iband,jl))+1e-6,'i'
+                endif
+            enddo
+        else
+            do jl = 1, 3
+                if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
+                    write(*,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'+',aimag(chrct_phase(iband,jl))+1e-6,'i'
+                else
+                    write(*,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'-',-aimag(chrct_phase(iband,jl))+1e-6,'i'
+                endif
+            enddo
+
+            write(*,'(A)',advance='no')'   ... ...   '
+            do jl = num_litt_group_unitary-2, num_litt_group_unitary
+                if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
+                    write(*,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'+',aimag(chrct_phase(iband,jl))+1e-6,'i'
+                else
+                    write(*,'(A,1F5.2,A,1F4.2,A)',advance='no')'  ',real(chrct_phase(iband,jl))+1e-6,'-',-aimag(chrct_phase(iband,jl))+1e-6,'i'
+                endif
+            enddo
+        endif
+        write(*,'(A)')'   = ??'
+
+        do jl = 1, num_litt_group_unitary
+            if (aimag(chrct_phase(iband,jl))>=0.0_dp) then
+                write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'+',aimag(chrct_phase(iband,jl)),'i'
+            else
+                write(180,'(A,1F0.10,A,1F0.10,A)',advance='no')'  ',real(chrct_phase(iband,jl)),'-',-aimag(chrct_phase(iband,jl)),'i'
+            endif
+        enddo
+        write(180,'(A)')'   = ??'
+
+        iband = iband + numdeg_set(iband)
+    enddo
+
+end subroutine irssg_raw_characters
 
 
 end module chrct

@@ -49,7 +49,11 @@ def _scale_lattice(lattice, scale_values):
 
 def _read_poscar_common(file_name="POSCAR"):
     with open(file_name, "r") as f:
-        lines = [line.strip() for line in f.readlines() if line.strip()]
+        return parse_magnetic_poscar(f.read())
+
+
+def parse_magnetic_poscar(text):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
 
     if len(lines) < 8:
         raise ValueError("Invalid POSCAR input: too few lines")
@@ -185,17 +189,13 @@ def write_poscar(cell, file_name='POSCAR.pos2ssg'):
 
         for i in range(len(positions)):
             pos_str = "  {: .16f}  {: .16f}  {: .16f}".format(*positions[i])
-            if mag is not None and len(mag) > 0:
-                mag_str = "  {: .6f}  {: .6f}  {: .6f}".format(*mag[i])
-                if norm(mag[i]) > 1e-5:
-                    f.write(pos_str + mag_str + "\n")
-                else:
-                    f.write(pos_str + "\n")
-            else:
-                f.write(pos_str + "\n")
+            if mag.shape != positions.shape or not np.isfinite(mag).all():
+                raise ValueError('Explicit finite3N magnetic moments required')
+            mag_str = '  {:.17g}  {:.17g}  {:.17g}'.format(*mag[i])
+            f.write(pos_str + mag_str + '\n')
 
 
-def mcif2cell(file_name):
+def _read_magnetic_block(file_name):
     cc = CifParser(file_name)
     structure = cc.get_structures(primitive=False)[0]
     atom_types = [site.species_string for site in structure]
@@ -216,3 +216,18 @@ def mcif2cell(file_name):
     
     cell = (lattice, position, numbers, mag)
     return cell, element_symbols
+
+def mcif2cell(file_name):
+    """A malformed citation loop must not change the structural CIF block."""
+    import io,re
+    text=file_name.read() if hasattr(file_name,'read') else open(file_name,encoding='utf-8').read()
+    try:
+        return _read_magnetic_block(io.StringIO(text))
+    except (ValueError,KeyError):
+        cells=list(re.finditer(r'(?mi)^_cell_length_a\s+',text))
+        if len(cells)!=1 or len(re.findall(r'(?mi)^data_',text))!=1:
+            raise
+        block=text[cells[0].start():]
+        if any(key not in block for key in ('_atom_site_label','_atom_site_moment.label','_space_group_symop_magn_operation.xyz')):
+            raise
+        return _read_magnetic_block(io.StringIO('data_structure\n'+block))

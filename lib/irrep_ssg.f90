@@ -136,7 +136,8 @@ subroutine irrep_ssg(num_litt_group_unitary, litt_group_unitary, rot, tau,&
                             dim_basis, num_basis, &
                             coeffa, coeffb, &
                             chrct_set, deg_set, numdeg_set, &
-                            map_vec=rot_vec_pw, G_phase_pw=G_phase_pw, tolE_=tolE) 
+                            map_vec=rot_vec_pw, G_phase_pw=G_phase_pw, tolE_=tolE, &
+                            knum_=KKK, operation_indices_=litt_group_unitary)
     endif
     
     call irssg_reps(num_litt_group_unitary,litt_group_unitary,num_bands,m, n, ene_bands,&
@@ -144,6 +145,88 @@ subroutine irrep_ssg(num_litt_group_unitary, litt_group_unitary, rot, tau,&
                             chrct_set, deg_set, numdeg_set, kphase, numreps_set)
 
 end subroutine irrep_ssg
+
+
+subroutine irrep_ssg_raw(num_litt_group_unitary, litt_group_unitary, rot, tau,&
+                      SO3, SU2, &
+                      KKK, WK, kphase, &
+                      num_bands, m, n, ene_bands, &
+                      dim_basis, num_basis, &
+                      coeffa, coeffb, &
+                      G_phase_pw, rot_vec_pw, rot_mat_tb, tolE_)
+
+    use lib_comms
+    use chrct
+    implicit none
+
+    integer,     intent(in) :: num_litt_group_unitary
+    integer,     intent(in) :: litt_group_unitary(num_litt_group_unitary)
+    integer,     intent(in) :: rot(3,3,num_litt_group_unitary)
+    real(dp),    intent(in) :: tau(3,num_litt_group_unitary)
+    real(dp),    intent(in) :: SO3(3,3,num_litt_group_unitary)
+    complex(dp), intent(in) :: SU2(2,2,num_litt_group_unitary)
+    integer,     intent(in) :: KKK
+    real(dp),    intent(in) :: WK(3)
+    complex(dp), intent(in) :: kphase(num_litt_group_unitary)
+    integer,     intent(in) :: num_bands
+    integer,     intent(in) :: m, n
+    real(dp),    intent(in) :: ene_bands(num_bands)
+    integer,     intent(in) :: dim_basis
+    integer,     intent(in) :: num_basis
+    complex(dp), intent(in) :: coeffa(dim_basis, num_bands)
+    complex(dp), intent(in) :: coeffb(dim_basis, num_bands)
+    complex(dp), intent(in), optional :: G_phase_pw(dim_basis, num_litt_group_unitary)
+    integer,     intent(in), optional :: rot_vec_pw(dim_basis, num_litt_group_unitary)
+    complex(dp), intent(in), optional :: rot_mat_tb(dim_basis, dim_basis, num_litt_group_unitary)
+    real(dp), intent(in), optional :: tolE_
+
+    real(dp) :: tolE
+    complex(dp)              :: chrct_set(num_bands, MAXSYM)
+    integer                  :: deg_set(num_bands)
+    integer                  :: numdeg_set(num_bands)
+    integer                  :: numreps_set(num_bands)
+
+    if (present(tolE_)) then
+        tolE = tolE_
+    else
+        tolE = 1.E-3_dp
+    endif
+
+    if (.not. allocated(save_chrct)) then
+        save_kcount = 0
+        allocate(save_chrct(num_bands, MAXKSAVE))
+        allocate(save_numdeg(num_bands, MAXKSAVE))
+        allocate(save_numrep(num_bands, MAXKSAVE))
+        allocate(save_ktype(MAXKSAVE))
+        save_chrct = -7
+        save_numdeg = 0
+        save_numrep = 0
+        save_ktype = 0
+    endif
+
+    save_kcount = save_kcount + 1
+
+    if (present(rot_mat_tb)) then
+        call irssg_chrct(num_litt_group_unitary, SU2, &
+                            num_bands, m, n, ene_bands, &
+                            dim_basis, num_basis, &
+                            coeffa, coeffb, &
+                            chrct_set, deg_set, numdeg_set, &
+                            map_mat=rot_mat_tb, tolE_=tolE)
+    elseif (present(rot_vec_pw)) then
+        call irssg_chrct(num_litt_group_unitary, SU2, &
+                            num_bands, m, n, ene_bands, &
+                            dim_basis, num_basis, &
+                            coeffa, coeffb, &
+                            chrct_set, deg_set, numdeg_set, &
+                            map_vec=rot_vec_pw, G_phase_pw=G_phase_pw, tolE_=tolE, &
+                            knum_=KKK, operation_indices_=litt_group_unitary)
+    endif
+
+    call irssg_raw_characters(num_litt_group_unitary,litt_group_unitary,num_bands,m, n, ene_bands,&
+                            chrct_set, deg_set, numdeg_set, kphase, numreps_set)
+
+end subroutine irrep_ssg_raw
 
 
 subroutine pw_setup_ssg(WK, num_litt_group_unitary,&

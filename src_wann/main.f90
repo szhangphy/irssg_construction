@@ -9,6 +9,8 @@ subroutine run_wann()
     use fixed_subspace_mod
     use comprel
     use kgroup_mod, only: kgroup
+    use tqc_material_tables, only: init_tqc_material_tables, get_tqc_material_character_table, &
+                                   output_tqc_material_character_table, clear_tqc_material_tables
     implicit none 
 
     integer            :: kkk
@@ -51,6 +53,7 @@ subroutine run_wann()
     integer:: kchoose_start, kchoose_end
     logical :: kchoose_flag
     logical :: spin_no_reversal
+    logical :: reuse_tqc_tables
     integer, allocatable :: torsion(:)
     integer, allocatable :: discriminant_value(:)
 
@@ -66,6 +69,10 @@ subroutine run_wann()
     integer :: spin_fix_dim
     real(dp) :: spin_fix_basis(3,3)
     real(dp) :: axis(3), normal(3), nrm
+    logical :: tqc_table_found
+    character(len=32) :: tqc_table_label
+    complex(dp), allocatable :: tqc_characters_zero(:,:)
+    integer, allocatable :: tqc_irrep_torsion(:)
 
     
 
@@ -107,6 +114,39 @@ subroutine irrep_ssg(numULG,litt_group_unitary, rot_lg, tau_lg,&
 
 
 end subroutine irrep_ssg
+
+subroutine irrep_ssg_raw(numULG,litt_group_unitary, rot_lg, tau_lg,&
+                      SO3_lg, SU2_lg, &
+                      KKK, WK, kphase, &
+                      num_bands, m, n, ene_bands, &
+                      dim_basis, num_basis, &
+                      coeffa, coeffb, &
+                      G_phase_pw, rot_vec_pw, rot_mat_tb, tolE_)
+
+    integer, parameter :: dp = 8
+    integer, intent(in) :: numULG
+    integer,     intent(in) :: rot_lg(3,3,numULG)
+    real(dp),    intent(in) :: tau_lg(3,numULG)
+    real(dp),    intent(in) :: SO3_lg(3,3,numULG)
+    complex(dp), intent(in) :: SU2_lg(2,2,numULG)
+    integer,     intent(in) :: litt_group_unitary(numULG)
+    integer,     intent(in) :: KKK
+    real(dp),    intent(in) :: WK(3)
+    complex(dp), intent(in) :: kphase(numULG)
+
+    integer,     intent(in) :: num_bands, m, n
+    real(dp),    intent(in) :: ene_bands(num_bands)
+
+    integer,     intent(in) :: dim_basis, num_basis
+    complex(dp), intent(in) :: coeffa(dim_basis, num_bands)
+    complex(dp), intent(in) :: coeffb(dim_basis, num_bands)
+
+    complex(dp), intent(in), optional :: G_phase_pw(dim_basis, numULG)
+    integer,     intent(in), optional :: rot_vec_pw(dim_basis, numULG)
+    complex(dp), intent(in), optional :: rot_mat_tb(dim_basis, dim_basis, numULG)
+    real(dp),intent(in) :: tolE_
+
+end subroutine irrep_ssg_raw
 end interface 
     kchoose_flag=.false.
     kchoose_start = 0
@@ -115,6 +155,7 @@ end interface
     top_band = 0
     tolE = 1.0e-3
     tol_spin = 1.0e-4_dp
+    call init_tqc_material_tables(reuse_tqc_tables)
     call get_command(cmd)
     write(*,*) 'Current command : ', trim(cmd) 
     narg = command_argument_count()
@@ -338,6 +379,43 @@ end interface
                 rot_unitary_lg, SO3_unitary_lg, tau_unitary_lg, &
                 kphase, tilte_mat)
 
+        if (reuse_tqc_tables) then
+            call get_tqc_material_character_table(WK, numULG, litt_group_unitary, tqc_table_found, &
+                                                Ncoirrep, tqc_characters_zero, Ch_table2, phase, &
+                                                irrep_name_list, tqc_irrep_torsion, tqc_table_label)
+            if (.not. tqc_table_found) then
+                stop 'First-step TQC character table does not match current k point/little group.'
+            endif
+            call output_tqc_material_character_table(k_name, tqc_table_label, numLG, numULG, litt_group, &
+                                                    litt_group_unitary, time_reversal_lg, &
+                                                    Ncoirrep, tqc_characters_zero, phase, irrep_name_list, tqc_irrep_torsion)
+            if (nspin==1 .or. spin_no_reversal) then
+                call irrep_ssg( numULG,litt_group_unitary,&
+                                rot_unitary_lg, tau_unitary_lg, SO3_unitary_lg, SU2_unitary_lg, &
+                                kkk, WK, kphase, &
+                                num_bands, bot_band, top_band, EE, &
+                                num_sumorb, num_sumorb, &
+                                coeffa, coeffb, &
+                                Ncoirrep, Ch_table2, &
+                                irrep_name_list, &
+                                rot_mat_tb=tilte_mat, tolE_=tolE)
+            else
+                call irrep_ssg( numULG,litt_group_unitary,&
+                        rot_unitary_lg, tau_unitary_lg, SO3_unitary_lg, SU2_unitary_lg, &
+                        kkk, WK, kphase, &
+                        num_bands*2, bot_band*2-1, top_band*2, EE, &
+                        num_wann, num_wann, &
+                        coeffa, coeffb, &
+                        Ncoirrep, Ch_table2, &
+                        irrep_name_list, &
+                        rot_mat_tb=tilte_mat, tolE_=tolE)
+            endif
+            deallocate(tqc_characters_zero)
+            deallocate(Ch_table2)
+            deallocate(phase)
+            deallocate(irrep_name_list)
+            deallocate(tqc_irrep_torsion)
+        else
         allocate(op_order(numLG))
         allocate(ch_table(numLG,numLG))
         allocate(ch_unitary_table(numLG,numLG))
@@ -410,6 +488,7 @@ end interface
         deallocate(discriminant_value)
         deallocate(torsion)
         deallocate(phase)
+        endif
 
     enddo 
 
@@ -529,7 +608,44 @@ end interface
                 num_sumorb, num_sumorb, norb_center, orbt, &
                 rot_unitary_lg, SO3_unitary_lg, tau_unitary_lg, &
                 kphase, tilte_mat)
-                    
+
+        if (reuse_tqc_tables) then
+            call get_tqc_material_character_table(WK, numULG, litt_group_unitary, tqc_table_found, &
+                                                Ncoirrep, tqc_characters_zero, Ch_table2, phase, &
+                                                irrep_name_list, tqc_irrep_torsion, tqc_table_label)
+            if (.not. tqc_table_found) then
+                stop 'First-step TQC character table does not match current k point/little group.'
+            endif
+            call output_tqc_material_character_table(k_name, tqc_table_label, numLG, numULG, litt_group, &
+                                                    litt_group_unitary, time_reversal_lg, &
+                                                    Ncoirrep, tqc_characters_zero, phase, irrep_name_list, tqc_irrep_torsion)
+            if (spin_no_reversal) then
+                call irrep_ssg( numULG,litt_group_unitary,&
+                                rot_unitary_lg, tau_unitary_lg, SO3_unitary_lg, SU2_unitary_lg, &
+                                kkk, WK, kphase, &
+                                num_bands, bot_band, top_band, EE, &
+                                num_wann, num_wann, &
+                                coeffa, coeffb, &
+                                Ncoirrep, Ch_table2, &
+                                irrep_name_list, &
+                                rot_mat_tb=tilte_mat, tolE_=tolE)
+            else
+                call irrep_ssg( numULG,litt_group_unitary,&
+                        rot_unitary_lg, tau_unitary_lg, SO3_unitary_lg, SU2_unitary_lg, &
+                        kkk, WK, kphase, &
+                        num_bands*2, bot_band*2-1, top_band*2, EE, &
+                        num_sumorb, num_sumorb, &
+                        coeffa, coeffb, &
+                        Ncoirrep, Ch_table2, &
+                        irrep_name_list, &
+                        rot_mat_tb=tilte_mat, tolE_=tolE)
+            endif
+            deallocate(tqc_characters_zero)
+            deallocate(Ch_table2)
+            deallocate(phase)
+            deallocate(irrep_name_list)
+            deallocate(tqc_irrep_torsion)
+        else
         allocate(op_order(numLG))
         allocate(ch_table(numLG,numLG))
         allocate(ch_unitary_table(numLG,numLG))
@@ -597,10 +713,12 @@ end interface
         deallocate(discriminant_value)
         deallocate(torsion)
         deallocate(phase)
+        endif
     enddo 
     endif
 
     call downarray()
+    call clear_tqc_material_tables()
 
     deallocate(rot_lg)
     deallocate(SO3_lg)

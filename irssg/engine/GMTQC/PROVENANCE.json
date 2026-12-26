@@ -1,0 +1,10 @@
+{
+  "database_sha256": "550690ba538a972e57cbf564ac72219465ea8997cfc857a9f7ee219e1a0ab96f",
+  "inputs": {
+    "GMTQC_E1.zip": "7be672e4f343aa2b71cd0a04df0a94ae632671ef7960191d2415940ef08ee864",
+    "common_deck_powers.txt": "8aa3823d1d431d05c3b49f4659ad4899b56db8ade6a2a5bc0c9e08d5d35a63b6",
+    "periodic_witness.txt": "637546b9e51c0762a876400cc575461ab66937d4034a876f9386a2359749e279"
+  },
+  "scope": "collinear: double; other: double and single",
+  "status": "integrated research build; no whole-catalogue certification"
+}

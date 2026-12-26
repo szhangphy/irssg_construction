@@ -1,7 +1,12 @@
-include Makefile
+include LICENSE README.md README.zh-CN.md meson.build native.json pyproject.toml requirements-paw.txt
+recursive-include build_support *.py
 recursive-include lib *.f90
 recursive-include lib/kLittleGroups *
 recursive-include src_pw *.f90
 recursive-include src_wann *.f90
 recursive-include src_mom2ssg *
 recursive-include irssg *
+recursive-include tqc *.py
+recursive-include tests *.py
+global-exclude *.pyc *.so
+prune irssg/data/atomic_basis

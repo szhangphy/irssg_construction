@@ -1,0 +1,35 @@
+{
+  "sources": [
+    "lib/lib_params.f90",
+    "lib/lib_comms.f90",
+    "lib/tqc_material_tables.f90",
+    "lib/mathlib.f90",
+    "lib/fixed_subspace.f90",
+    "lib/lib_bilbao.f90",
+    "lib/lib_chrct.f90",
+    "lib/invreal33.f90",
+    "lib/invmati.f90",
+    "lib/kgroup.f90",
+    "lib/irrep_ssg.f90",
+    "lib/get_ssg.f90",
+    "lib/comprel.f90",
+    "lib/linear_rep.f90",
+    "src_pw/comms.f90",
+    "src_pw/init.f90",
+    "src_pw/wave_data_pw.f90",
+    "src_pw/main.f90",
+    "src_wann/file_util.f90",
+    "src_wann/comms.f90",
+    "src_wann/init.f90",
+    "src_wann/wave_data.f90",
+    "src_wann/main.f90",
+    "src_pw/unified_main.f90"
+  ],
+  "flags": [
+    "-O2",
+    "-cpp",
+    "-DIRVSPDATA",
+    "-ffree-line-length-none",
+    "-std=legacy"
+  ]
+}

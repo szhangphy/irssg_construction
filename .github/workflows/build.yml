@@ -1,296 +1,110 @@
-name: Build Linux Wheels (cibuildwheel + gfortran)
+name: IRSSG build and tests
 
 on:
   push:
-    branches: [ main ]
+    branches: [main, 'ci/**']
   pull_request:
-    branches: [ main ]
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  PYTHONUNBUFFERED: "1"
 
 jobs:
-  linux-wheels:
-    runs-on: ubuntu-latest
+  sdist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - name: Checkout
-        env:
-          GIT_LFS_SKIP_SMUDGE: "1"
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          lfs: false
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
-
-      - name: Decompress repo data (identify.pkl, symm_hr.dat)
+          python-version: '3.12'
+      - name: Prepare source build
         run: |
-          set -euxo pipefail
-          if [ -f src_mom2ssg/ssg_data/identify.pkl.tar.gz ]; then
-            tar -xzf src_mom2ssg/ssg_data/identify.pkl.tar.gz -C src_mom2ssg/ssg_data
-          fi
-          if [ -f test/wann/symm_hr.dat.tar.gz ]; then
-            tar -xzf test/wann/symm_hr.dat.tar.gz -C test/wann
-          fi
-
-      - name: Remove prebuilt shared objects from repo
+          sudo apt-get update
+          sudo apt-get install -y gfortran liblapack-dev libblas-dev
+          python -m pip install build twine
+      - name: Build and check distribution metadata
         run: |
-          set -euxo pipefail
-          rm -f src_mom2ssg/smith_form/libintlng.so || true
-
-      - name: Build wheels (manylinux2014, x86_64)
-        uses: pypa/cibuildwheel@v2.21.3
-        env:
-          CIBW_ARCHS_LINUX: "x86_64"
-          CIBW_MANYLINUX_X86_64_IMAGE: "manylinux2014"
-          # Allow pre-release Python downloads if needed (e.g., 3.14/3.14t)
-          CIBW_PRERELEASE_PYTHONS: "1"
-          # Enable free-threaded (t) wheels for CPython where available (e.g., cp313t)
-          CIBW_FREE_THREADED_SUPPORT: "1"
-          CIBW_REPAIR_WHEEL_COMMAND: >-
-            bash -lc 'set -euxo pipefail;
-              wheel="{wheel}";
-              dest="{dest_dir}";
-              pre_dir=$(mktemp -d);
-              if command -v unzip >/dev/null 2>&1; then
-                unzip -q "$wheel" -d "$pre_dir";
-                bin="$pre_dir/irssg/bin/irssg";
-                if [ -f "$bin" ]; then
-                  readelf -W -l "$bin" > "$dest/$(basename "$wheel").pre.readelf.l" || true;
-                  readelf -W -S "$bin" > "$dest/$(basename "$wheel").pre.readelf.S" || true;
-                fi;
-              fi;
-              pybin=$(python -c "import os,sys; print(os.path.dirname(sys.executable))");
-              PATH="$pybin:$PATH";
-              patchelf --version || true;
-              auditwheel repair -w "$dest" "$wheel";
-              post_wheel=$(ls -t "$dest"/*.whl | head -n1 || true);
-              if [ -n "$post_wheel" ]; then
-                post_dir=$(mktemp -d);
-                if command -v unzip >/dev/null 2>&1; then
-                  unzip -q "$post_wheel" -d "$post_dir";
-                  bin="$post_dir/irssg/bin/irssg";
-                  if [ -f "$bin" ]; then
-                    readelf -W -l "$bin" > "$dest/$(basename "$post_wheel").post.readelf.l" || true;
-                    readelf -W -S "$bin" > "$dest/$(basename "$post_wheel").post.readelf.S" || true;
-                  fi;
-                fi;
-              fi'
-          # Use pyproject.toml build selector
+          python -m build --sdist 2>&1 | tee "$RUNNER_TEMP/sdist.log"
+          python -m twine check --strict dist/*.tar.gz
+        shell: bash
+      - name: Show source build failure
+        if: failure()
+        run: |
+          if [[ -f "$RUNNER_TEMP/sdist.log" ]]; then
+            echo "::error::$(tail -n 18 "$RUNNER_TEMP/sdist.log" | tr '\n' ' ')"
+          fi
+      - uses: actions/upload-artifact@v4
         with:
-          output-dir: wheelhouse
+          name: irssg-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Build wheels (manylinux_2_28, x86_64)
-        uses: pypa/cibuildwheel@v2.21.3
-        env:
-          CIBW_ARCHS_LINUX: "x86_64"
-          CIBW_MANYLINUX_X86_64_IMAGE: "manylinux_2_28"
-          # Allow pre-release Python downloads (e.g., 3.14 / 3.14t when not GA)
-          CIBW_PRERELEASE_PYTHONS: "1"
-          # Enable free-threaded (t) wheels
-          CIBW_FREE_THREADED_SUPPORT: "1"
-          CIBW_REPAIR_WHEEL_COMMAND: >-
-            bash -lc 'set -euxo pipefail;
-              wheel="{wheel}";
-              dest="{dest_dir}";
-              pre_dir=$(mktemp -d);
-              if command -v unzip >/dev/null 2>&1; then
-                unzip -q "$wheel" -d "$pre_dir";
-                bin="$pre_dir/irssg/bin/irssg";
-                if [ -f "$bin" ]; then
-                  readelf -W -l "$bin" > "$dest/$(basename "$wheel").pre.readelf.l" || true;
-                  readelf -W -S "$bin" > "$dest/$(basename "$wheel").pre.readelf.S" || true;
-                fi;
-              fi;
-              pybin=$(python -c "import os,sys; print(os.path.dirname(sys.executable))");
-              PATH="$pybin:$PATH";
-              patchelf --version || true;
-              auditwheel repair -w "$dest" "$wheel";
-              post_wheel=$(ls -t "$dest"/*.whl | head -n1 || true);
-              if [ -n "$post_wheel" ]; then
-                post_dir=$(mktemp -d);
-                if command -v unzip >/dev/null 2>&1; then
-                  unzip -q "$post_wheel" -d "$post_dir";
-                  bin="$post_dir/irssg/bin/irssg";
-                  if [ -f "$bin" ]; then
-                    readelf -W -l "$bin" > "$dest/$(basename "$post_wheel").post.readelf.l" || true;
-                    readelf -W -S "$bin" > "$dest/$(basename "$post_wheel").post.readelf.S" || true;
-                  fi;
-                fi;
-              fi'
-          # Use pyproject.toml build selector
-        with:
-          output-dir: wheelhouse
-
-      - name: Upload wheel artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: wheels-linux
-          path: |
-            wheelhouse/*.whl
-            wheelhouse/*.readelf.*
-
-  test-installed:
-    needs: linux-wheels
-    runs-on: ubuntu-latest
+  wheel:
+    needs: sdist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        # Test 3.14t/3.14 and 3.13t/3.13, then 3.12 → 3.8
-        python-version: ['3.14t','3.14','3.13t','3.13','3.12','3.11','3.10','3.9','3.8']
+        python: ['3.11', '3.12', '3.13', '3.14']
+        image: [manylinux2014, manylinux_2_28]
     steps:
-      - name: Checkout
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: irssg-sdist
+          path: srcdist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build wheel from the source distribution
         env:
-          GIT_LFS_SKIP_SMUDGE: "1"
-        uses: actions/checkout@v4
-        with:
-          lfs: false
-
-      - name: Decompress repo test data (symm_hr.dat)
+          CIBW_MANYLINUX_X86_64_IMAGE: ${{ matrix.image }}
+        shell: bash
         run: |
-          set -euxo pipefail
-          if [ -f test/wann/symm_hr.dat.tar.gz ]; then
-            tar -xzf test/wann/symm_hr.dat.tar.gz -C test/wann
-          fi
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          allow-prereleases: true
-
-      - name: Download built wheel
-        uses: actions/download-artifact@v4
-        with:
-          name: wheels-linux
-          path: dist
-
-      - name: Preinstall runtime deps (prefer wheels; fallback to source)
+          python -m pip install cibuildwheel==3.4.1 twine
+          tar -xzf srcdist/*.tar.gz -C srcdist
+          export CIBW_BUILD="$(python -c 'import sys; print("cp%d%d-manylinux_x86_64" % sys.version_info[:2])')"
+          python -m cibuildwheel --platform linux --output-dir wheelhouse srcdist/irssg-*/ 2>&1 | tee "$RUNNER_TEMP/wheel.log"
+          python -m twine check --strict wheelhouse/*.whl
+      - name: Install wheel in an isolated environment
+        shell: bash
         run: |
-          set -euxo pipefail
-          python -m pip install --upgrade pip
-          # Prefer binary wheels; try a wheels-only resolution first
-          export PIP_PREFER_BINARY=1
-          export PIP_CONSTRAINT=constraints.txt
-          if ! python -m pip install -c constraints.txt --only-binary=:all: \
-              numpy scipy spglib pymatgen phonopy h5py; then
-            echo "No full wheel solution found; allowing sdist fallback..."
-            python -m pip install -c constraints.txt \
-              numpy scipy spglib pymatgen phonopy h5py
-          fi
-          # Ensure importlib_resources for Python < 3.9 using shell logic to avoid heredoc
-          if python -c "import sys; import importlib.util; sys.exit(0 if sys.version_info >= (3,9) or importlib.util.find_spec('importlib_resources') else 1)"; then
-            echo "importlib_resources not needed or already installed"
-          else
-            python -m pip install -c constraints.txt --only-binary=:all: importlib_resources \
-            || python -m pip install -c constraints.txt importlib_resources
-          fi
-
-      - name: Install and test both manylinux wheels
+          python -m venv "$RUNNER_TEMP/verify"
+          source "$RUNNER_TEMP/verify/bin/activate"
+          python -m pip install wheelhouse/*.whl 2>&1 | tee "$RUNNER_TEMP/install.log"
+          python -m pip check
+      - name: Test the installed package and the repository examples
+        shell: bash
         run: |
-          set -euxo pipefail
-          python -m pip install --upgrade pip
-          # Ensure importlib_resources for Python < 3.9 (fallback used by CLI)
-          if python -c "import sys; import importlib.util; sys.exit(0 if sys.version_info >= (3,9) or importlib.util.find_spec('importlib_resources') else 1)"; then
-            echo "importlib_resources not needed or already installed"
-          else
-            python -m pip install --only-binary=:all: importlib_resources \
-            || python -m pip install importlib_resources
-          fi
-          # Determine wheel Python tag, accounting for free-threaded (t) builds
-          pyver=$(python -c "import sys, sysconfig; m=sys.version_info; tag=f'cp{m.major}{m.minor}'; so=sysconfig.get_config_var('SOABI') or ''; print(tag + ('t' if f'{m.major}{m.minor}t' in so else ''))")
-          # Iterate over wheel tags we expect to produce and test each if present
-          for tag in manylinux_2_28 manylinux_2_17 manylinux2014; do
-            w=$(ls dist/*${pyver}*${tag}*x86_64.whl 2>/dev/null | head -n1 || true)
-            if [ -n "${w:-}" ]; then
-              echo "Installing wheel: $w"
-              python -m pip install --no-deps --force-reinstall "$w"
-              tmpdir=$(mktemp -d)
-              cd "$tmpdir"
-              python -c "import os, irssg, irssg.cli; import irssg.ssg.MOM2SSG as m; base=os.path.dirname(irssg.__file__); print('import-ok', '${tag}', 'base=', base, 'has_ssg=', os.path.isdir(os.path.join(base,'ssg')), 'mom2ssg=', m.__name__)"
-              cd -
+          source "$RUNNER_TEMP/verify/bin/activate"
+          python -I -B -m unittest discover -s tests -v 2>&1 | tee "$RUNNER_TEMP/unit.log"
+          python -I -B tests/check_install.py --full 2>&1 | tee "$RUNNER_TEMP/examples.log"
+      - name: Show last diagnostic on failure
+        if: failure()
+        run: |
+          for stage in examples unit install wheel; do
+            log="$RUNNER_TEMP/$stage.log"
+            if [[ -s "$log" ]]; then
+              echo "::error::$stage: $(tail -c 2300 "$log" | tr '\n' ' ')"
+              break
             fi
           done
-
-      - name: Dump irssg ELF headers (readelf/ldd)
-        run: |
-          set -euxo pipefail
-          IRSSG_BIN=$(python -c "import os; os.chdir('/tmp'); import irssg; base=os.path.dirname(irssg.__file__); print(os.path.join(base,'bin','irssg'))")
-          echo "IRSSG_BIN=$IRSSG_BIN"
-          readelf -W -l "$IRSSG_BIN" | tee irssg_bin.readelf.l
-          readelf -W -S "$IRSSG_BIN" | tee irssg_bin.readelf.S
-          readelf -d "$IRSSG_BIN" | tee irssg_bin.readelf.d
-          env -u LD_LIBRARY_PATH ldd -v "$IRSSG_BIN" | tee irssg_bin.ldd || true
-
-      - name: Install runtime system libs (LAPACK/BLAS)
-        run: |
-          set -euxo pipefail
-          sudo apt-get update
-          sudo apt-get install -y liblapack3 libblas3
-
-      - name: Run irssg PW/WANN tests (if present)
-        run: |
-          set -euxo pipefail
-          if [ -d test/pw ]; then
-            echo "Found ./test/pw; running PW test..."
-            pushd test/pw
-            export IRSSG_DEBUG=1
-            export IRSSG_FDBG=1
-            export GFORTRAN_UNBUFFERED_ALL=1
-            export GFORTRAN_ERROR_BACKTRACE=1
-            export GFORTRAN_SHOW_LOCUS=1
-            export OMP_NUM_THREADS=1
-            export OPENBLAS_NUM_THREADS=1
-            echo "Command: python -m irssg.cli -nk 1 3 -nb 101 112"
-            timeout 120s stdbuf -oL -eL python -m irssg.cli -nk 1 3 -nb 101 112 2>&1 | tee run.log || true
-            unset OPENBLAS_NUM_THREADS
-            unset OMP_NUM_THREADS
-            unset GFORTRAN_SHOW_LOCUS
-            unset GFORTRAN_ERROR_BACKTRACE
-            unset GFORTRAN_UNBUFFERED_ALL
-            unset IRSSG_FDBG
-            unset IRSSG_DEBUG
-            echo "Checking for TOTAL END in PW log..."
-            grep -q "TOTAL END" run.log
-            popd
-          else
-            echo "No ./test/pw directory. Skipping PW test."
-          fi
-
-          if [ -d test/wann ]; then
-            echo "Found ./test/wann; running WANN test..."
-            pushd test/wann
-            export IRSSG_DEBUG=1
-            export IRSSG_FDBG=1
-            export GFORTRAN_UNBUFFERED_ALL=1
-            export GFORTRAN_ERROR_BACKTRACE=1
-            export GFORTRAN_SHOW_LOCUS=1
-            export OMP_NUM_THREADS=1
-            export OPENBLAS_NUM_THREADS=1
-            echo "Command: python -m irssg.cli -wann -nk 1 3 -nb 11 72"
-            timeout 120s stdbuf -oL -eL python -m irssg.cli -wann -nk 1 3 -nb 11 72 2>&1 | tee run.log || true
-            unset OPENBLAS_NUM_THREADS
-            unset OMP_NUM_THREADS
-            unset GFORTRAN_SHOW_LOCUS
-            unset GFORTRAN_ERROR_BACKTRACE
-            unset GFORTRAN_UNBUFFERED_ALL
-            unset IRSSG_FDBG
-            unset IRSSG_DEBUG
-            echo "Checking for TOTAL END in WANN log..."
-            grep -q "TOTAL END" run.log
-            popd
-          else
-            echo "No ./test/wann directory. Skipping WANN test."
-          fi
-
-      - name: Upload PW/WANN logs
-        if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: irssg-logs-${{ matrix.python-version }}
-          path: |
-            test/pw/run.log
-            test/wann/run.log
-            irssg_bin.readelf.l
-            irssg_bin.readelf.S
-            irssg_bin.readelf.d
-            irssg_bin.ldd
+          name: irssg-${{ matrix.image }}-py${{ matrix.python }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+          retention-days: 14
