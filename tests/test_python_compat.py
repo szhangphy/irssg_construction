@@ -12,6 +12,23 @@ from tqc._sympy114 import smith_normal_decomp as backport
 
 
 class CompatibilityTests(TestCase):
+    def test_canonical_spin_lifts(self):
+        import numpy as np
+        from scipy.spatial.transform import Rotation
+        from irssg.engine.matcher.standard_groups import canonical_lifts
+
+        angles = np.arange(12) * (np.pi / 6)
+        matrices = Rotation.from_euler("z", angles[:, None]).as_matrix()
+        ops = [{"U": sign * r, "R": np.eye(3)} for sign in (1, -1) for r in matrices]
+        signs, anti, _, lifts = canonical_lifts(ops, return_matrices=True)
+        self.assertEqual(anti.tolist(), [False] * 12 + [True] * 12)
+        self.assertEqual(signs[12, 12], -1)  # Spin-1/2 time reversal squares to -1.
+        for i, angle in enumerate(angles):
+            theta = angle if angle <= np.pi else angle - 2 * np.pi
+            spinor = np.diag(np.exp(np.array([-1j, 1j]) * theta / 2))
+            np.testing.assert_allclose(lifts[i], spinor, atol=1e-12, rtol=0)
+            np.testing.assert_allclose(lifts[i + 12], spinor @ [[0, -1], [1, 0]], atol=1e-12, rtol=0)
+
     def test_strict_zip(self):
         for func in (_compat.strict_zip, _compat._strict_zip):
             self.assertEqual(list(func([], [])), [])

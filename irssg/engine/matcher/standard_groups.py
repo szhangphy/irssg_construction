@@ -120,13 +120,16 @@ def canonical_lifts(ops,return_matrices=False):
     if np.max(np.abs(orth.transpose(0,2,1)@orth-np.eye(3)))>1e-6:raise ValueError('Invalid spin metric')
     anti=np.linalg.det(orth)<0
     proper=orth*np.where(anti,-1,1)[:,None,None]
-    quaternions=Rotation.from_matrix(proper).as_quat(canonical=True)
-    # Fix the sign also for pi rotations; scipy's floating w may be signed noise.
+    quaternions=Rotation.from_matrix(proper).as_quat()
+    # Pick the w >= 0 lift, also on SciPy versions without canonical=True.
+    # At pi, use the first significant axis component instead of signed noise.
     for q in quaternions:
         if abs(q[3])<1e-8:
             q[3]=0
             lead=next(x for x in q[:3] if abs(x)>1e-8)
             if lead<0:q*=-1
+        elif q[3]<0:
+            q*=-1
     pauli=np.array([[[0,1],[1,0]],[[0,-1j],[1j,0]],[[1,0],[0,-1]]])
     lifts=quaternions[:,3,None,None]*np.eye(2)-1j*np.einsum('ni,ijk->njk',quaternions[:,:3],pauli)
     time_reversal=np.array([[0,-1],[1,0]],complex)

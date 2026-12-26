@@ -117,6 +117,10 @@ jobs:
               # The latest SciPy releases no longer ship cp313t wheels.
               export PIP_PREFER_BINARY=1
               deps+=("pymatgen==2024.10.3")
+              # phonors 0.10 switched to PyO3 0.30, which dropped 3.13t.
+              if [[ "$TARGET" == 3.13t ]]; then
+                deps+=("phonopy==4.15.0" "phonors==0.9.1")
+              fi
               ;;
           esac
           python -m pip install "${deps[@]}" wheelhouse/*.whl 2>&1 | tee "$RUNNER_TEMP/install.log"

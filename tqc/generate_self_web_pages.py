@@ -3145,7 +3145,7 @@ def vector_rank(vectors: list[tuple[Fraction, ...]]) -> int:
                 continue
             rows[row_index] = [
                 value - factor * pivot_entry
-                for value, pivot_entry in zip(rows[row_index], rows[rank], strict=True)
+                for value, pivot_entry in _compat.strict_zip(rows[row_index], rows[rank])
             ]
         rank += 1
         col += 1
@@ -3191,7 +3191,7 @@ def rational_nullspace_basis(
                 continue
             matrix[row_index] = [
                 value - factor * pivot_entry
-                for value, pivot_entry in zip(matrix[row_index], matrix[rank], strict=True)
+                for value, pivot_entry in _compat.strict_zip(matrix[row_index], matrix[rank])
             ]
         pivot_cols.append(col)
         rank += 1

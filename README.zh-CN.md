@@ -37,6 +37,7 @@ irssg --character-capabilities
 CPython 3.8、3.9 的旧版 phonopy 需要兼容的构建工具，上述安装命令改为
 `PIP_CONSTRAINT="$PWD/build_support/legacy-constraints.txt" python -m pip install .`。
 自由线程版改用 `PIP_PREFER_BINARY=1 python -m pip install "pymatgen==2024.10.3" .`，避免引入 orjson。
+仅 3.13t 还需在命令末尾的 `.` 之前加 `"phonopy==4.15.0" "phonors==0.9.1"`，确保 Rust 绑定支持该 ABI。
 3.15 或自由线程版需先准备 HDF5、OpenBLAS、libxml2 和 libxslt 开发库。
 安装 wheel 时也要使用相应的依赖配置，将命令中的 `.` 换为 wheel 路径。
 
