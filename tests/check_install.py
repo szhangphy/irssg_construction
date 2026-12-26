@@ -19,12 +19,12 @@ PACKAGE = Path(irssg.__file__).resolve().parent
 CLI = Path(sys.executable).with_name("irssg")
 
 
-def run(cwd, *args):
+def run(cwd, *args, timeout=900):
     print("+", *args, flush=True)
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1")
-    result = subprocess.run(args, cwd=cwd, env=env, timeout=900, text=True,
+    result = subprocess.run(args, cwd=cwd, env=env, timeout=timeout, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.returncode:
         print(result.stdout[-8000:], flush=True)
@@ -116,8 +116,9 @@ def topology(work, group):
     assert proof["group"] == group and proof["results"]
     for result in proof["results"].values():
         assert result["proof"]["status"] == "PASS"
+    # Single-worker material table generation can take over 15 minutes on shared runners.
     run(work, CLI, "--tqc", "-c", work / "pw/POSCAR", "--group-type", "double",
-        "--workers", "1", "--no-web-json", "--output-dir", "tables")
+        "--workers", "1", "--no-web-json", "--output-dir", "tables", timeout=1800)
     assert (work / "tables/tqc.data").stat().st_size > 0
 
 
