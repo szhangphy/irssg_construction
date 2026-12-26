@@ -18,7 +18,11 @@ IRSSG 从磁结构识别自旋空间群（SSG），并根据 VASP 波函数或 W
 
 ## 安装
 
-本分支是 IRSSG 1.1.0rc1 候选版，面向 Linux x86-64、CPython 3.11 至 3.14。
+IRSSG 1.1.0rc1 面向 Linux x86-64。构建矩阵覆盖 CPython 3.8 至 3.15，
+另设 3.13t、3.14t、3.15t 实验任务。可用 wheel 以 Actions 实测结果为准。
+自由线程 ABI 不保证所有原生依赖均可关闭 GIL 运行。
+Python 3.8 使用 SymPy 1.13.3 和从 1.14.0 移植的 Smith 分解（[许可](tqc/SYMPY-LICENSE.txt)）。
+建议新用户使用仍在维护的 Python 版本。
 从 Git 工作区或解压后的源码包安装前，准备 C 编译器、GNU Fortran、LAPACK 和 BLAS 开发库：
 
 ```bash

@@ -1,4 +1,5 @@
 """NELECT audit from measured projectors. Does not read expected labels."""
+from tqc import _compat
 from pathlib import Path
 from fractions import Fraction
 import numpy as np
@@ -158,7 +159,7 @@ def modulus(t):
   for v,a in zip(labels,c):z[v['k_label']]+=d[(v['k_label'],v['irrep'])]*a
   need(len(set(z.values()))==1 and len(labels)==len(c),"CR dimensions across k points")
   deg.append(next(iter(z.values())))
- return math.gcd(*deg)
+ return _compat.gcd(*deg)
 
 def decide(engine,table,counts,result,checks,grids,case):
     """Keep a spectral witness even when electron counting alone forces a metal."""
@@ -175,7 +176,7 @@ def decide(engine,table,counts,result,checks,grids,case):
         lines=(Path(case)/'POSCAR').read_text(errors='replace').splitlines()
         species=lines[5].split()
         if not all(s.isdigit() for s in species):species=lines[6].split()
-        upper=math.gcd(*map(int,species))
+        upper=_compat.gcd(*map(int,species))
         need(upper>0,'missing stoichiometry')
         result['nu_P_upper_bound']=upper
         if nu>upper:classification='FEM'

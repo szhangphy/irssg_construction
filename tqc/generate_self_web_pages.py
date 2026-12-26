@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from tqc import _compat
 import argparse
 import html
 import itertools
@@ -49,7 +50,7 @@ def frac_text(value: object) -> str:
 def parse_label(label: str) -> tuple[str, str]:
     for prefix, symbol in (("KPT_", "p"), ("KLINE_", "l"), ("KPLANE_", "s")):
         if label.startswith(prefix):
-            return symbol, label.removeprefix(prefix)
+            return symbol, _compat.remove_prefix(label, prefix)
     return label, ""
 
 
@@ -2394,11 +2395,9 @@ def expand_higher_dim_endpoint_display_copies(
                 if part and not part.startswith("display_endpoint_copy=")
             ]
             display_copy_parts = [f"shared={shared_uid}"] if shared_uid else []
-            for (side, _copies), copy_uid in zip(
+            for (side, _copies), copy_uid in _compat.strict_zip(
                 selections_by_side,
-                selected_copies,
-                strict=True,
-            ):
+                selected_copies):
                 expanded[f"{side}_endpoint_copy_affine_uids"] = [copy_uid]
                 expanded[f"_display_{side}_coord"] = affine_constant_part(copy_uid)
                 display_copy_parts.append(f"{side}={copy_uid}")
@@ -10062,7 +10061,7 @@ def render_characters(label: str, audit: dict[str, Any]) -> str:
 
 
 def generate_group(group_dir: Path, out_dir: Path) -> tuple[str, str, str, str, str]:
-    label = group_dir.name.removeprefix("ssg_").replace("_", ".")
+    label = _compat.remove_prefix(group_dir.name, "ssg_").replace("_", ".")
     bs_web = read_json(group_dir / "bs_web.json")
     ebr_web = read_json(group_dir / "ebr_web.json")
     indicator = read_json(group_dir / "indicator_summary.json")
@@ -10087,7 +10086,7 @@ def main() -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     groups = []
-    for group_dir in sorted(args.input_root.glob("ssg_*"), key=lambda p: label_sort_key(p.name.removeprefix("ssg_").replace("_", "."))):
+    for group_dir in sorted(args.input_root.glob("ssg_*"), key=lambda p: label_sort_key(_compat.remove_prefix(p.name, "ssg_").replace("_", "."))):
         required = ["bs_web.json", "ebr_web.json", "indicator_summary.json", "audit.json"]
         if all((group_dir / name).exists() for name in required):
             groups.append(generate_group(group_dir, args.out))

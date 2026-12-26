@@ -5,6 +5,7 @@ from functools import lru_cache
 from .eqvpg2label import normalize_eqv_pg_label
 import numpy as np
 import spglib
+from .msg import _get_field
 from scipy.spatial import cKDTree
 
 OP=1e-4
@@ -130,9 +131,10 @@ def spatial_type(l,r,t,tol):
     seeds=np.array([[.1722,.6933,.9344],[.8399,.5677,.0655],[.1234,.4567,.0876],[.2468,.5721,.7834]])
     sites=(r@seeds.T+t[:,:,None]).transpose(0,2,1).reshape(-1,3)
     dataset=spglib.get_symmetry_dataset((l,sites,np.tile(np.arange(1,5),len(r))),symprec=tol)
-    require(dataset is not None and len(dataset.rotations)==len(r),'Spatial standardization failed')
+    rotations = _get_field(dataset, 'rotations')
+    require(rotations is not None and len(rotations)==len(r),'Spatial standardization failed')
     target=defaultdict(list)
-    for R,v in zip(dataset.rotations,dataset.translations):
+    for R,v in zip(rotations, _get_field(dataset, 'translations')):
         target[tuple(R.flat)].append(v)
     for R,v in zip(r,t):
         require(sum(np.max(abs(delta(v-w)))<OP for w in target[tuple(R.flat)])==1,'Projection changed on standardization')
@@ -210,6 +212,7 @@ def findAllOp(cell,tol=1e-4,tolm=1e-4):
     ik,rem=divmod(len(r),len(h)*it)
     label,count=spin_group(u,d)
     require(rem==0 and ik*it==count,'Invalid kernel index')
-    ops.update(HRotC=h,HTauC=k,Gnum=int(G.number),Hnum=int(H.number),It=it,Ik=ik,QLabel=label,
-               transformation_matrix=G.transformation_matrix,original_shift=G.origin_shift,checks=check)
+    ops.update(HRotC=h,HTauC=k,Gnum=int(_get_field(G, 'number')),Hnum=int(_get_field(H, 'number')),It=it,Ik=ik,QLabel=label,
+               transformation_matrix=_get_field(G, 'transformation_matrix'),
+               original_shift=_get_field(G, 'origin_shift'),checks=check)
     return ops

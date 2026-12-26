@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from tqc import _compat
 import argparse
 import concurrent.futures as futures
 import html
@@ -577,7 +578,7 @@ def cleanup_successful_group(
 ) -> None:
     if keep_intermediate:
         return
-    label = group_dir.name.removeprefix("ssg_").replace("_", ".")
+    label = _compat.remove_prefix(group_dir.name, "ssg_").replace("_", ".")
     write_final_success_outputs(
         group_dir,
         label,

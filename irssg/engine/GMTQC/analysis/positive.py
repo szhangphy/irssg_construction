@@ -1,4 +1,5 @@
 """Positive parts of a band vector in the FULL integer compatibility lattice."""
+from tqc import _compat
 import sympy as sp
 from functools import lru_cache
 
@@ -27,7 +28,7 @@ def subparts(B, v):
     top = tuple(den*x for x in v)
     zero = (0,)*len(v)
     lo,hi = [zero],[zero]
-    for row,b in reversed(list(zip(M,bounds,strict=True))):
+    for row,b in reversed(list(_compat.strict_zip(M,bounds))):
         lo.append(tuple(s+min(0,b*x) for s,x in zip(lo[-1],row)))
         hi.append(tuple(s+max(0,b*x) for s,x in zip(hi[-1],row)))
     # Remaining coordinates give rigorous outer intervals, never a cutoff.
@@ -55,15 +56,15 @@ def subparts(B, v):
 def split_patterns(B,v,E,smith):
     left,diag = smith['left_transform'],smith['diagonal']
     def fits(a,b):
-        return all(x<=y for x,y in zip(a,b,strict=True))
+        return all(x<=y for x,y in _compat.strict_zip(a,b))
     # A proper part is decomposable iff a smaller indecomposable part fits.
     atoms = []
     kinds = {}
     for w,c in sorted(subparts(B,v), key=lambda pair:sum(pair[0])):
         if any(fits(u,w) for u in atoms):
             continue
-        residues = [sum(int(x)*y for x,y in zip(c,row,strict=True))%m
-                    for row,m in zip(left,diag,strict=True)]
+        residues = [sum(int(x)*y for x,y in _compat.strict_zip(c,row))%m
+                    for row,m in _compat.strict_zip(left,diag)]
         kind = 'S' if any(residues) else 'E' if w in E else 'F'
         if w in E and kind!='E':
             raise ValueError('an EBR has a nonzero indicator')

@@ -1,5 +1,5 @@
 """Exact lattice-operation products, factoring repeated rotation/spin work."""
-from math import lcm
+from tqc._compat import lcm
 
 import numpy as np
 

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from tqc import _compat
 import argparse
 import json
 from concurrent.futures import ProcessPoolExecutor
@@ -30,7 +31,7 @@ def group_label_from_dir(group_dir: Path) -> tuple[str, str]:
     name = group_dir.name
     for prefix in ("ssg_", "msg_"):
         if name.startswith(prefix):
-            return prefix[:-1], name.removeprefix(prefix).replace("_", ".")
+            return prefix[:-1], _compat.remove_prefix(name, prefix).replace("_", ".")
     return "ssg", name.replace("_", ".")
 
 

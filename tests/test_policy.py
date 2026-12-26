@@ -1,4 +1,5 @@
 """Run against an installed IRSSG package."""
+from tqc import _compat
 import sysconfig
 from pathlib import Path
 import unittest
@@ -31,7 +32,7 @@ class TestPolicy(unittest.TestCase):
 
     def test_shared_matcher(self):
         self.assertIs(nominal.bands,tqc_band_reps)
-        self.assertTrue(Path(tqc_band_reps.__file__).resolve().is_relative_to(site))
+        self.assertTrue(_compat.is_relative_to(Path(tqc_band_reps.__file__).resolve(), site))
 
     def test_trace(self):
         answer,audit=self.attempt(0.5)

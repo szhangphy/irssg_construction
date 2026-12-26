@@ -13,6 +13,7 @@ projects them onto the paper-maximal variable layer used by the BS solver.
 """
 from __future__ import annotations
 
+from tqc import _compat
 import argparse
 import json
 import sys
@@ -834,8 +835,8 @@ def transport_basis_by_op(
         index = {j:i for i,j in enumerate(canonical_basis.little_group_operation_indices)}
         if set(index) != set(normalized_operation_indices) or len(index) != len(normalized_operation_indices):
             raise ValueError("internal conjugation changed the little group")
-        for before, after in zip(canonical_basis.irreps, irreps, strict=True):
-            for j, chi in zip(normalized_operation_indices, after.characters_zero, strict=True):
+        for before, after in _compat.strict_zip(canonical_basis.irreps, irreps):
+            for j, chi in _compat.strict_zip(normalized_operation_indices, after.characters_zero):
                 if abs(chi - before.characters_zero[index[j]]) > 1e-7:
                     raise ValueError(f"internal conjugation changed {before.label} at operation {j}")
     return BasisData(
@@ -1062,7 +1063,7 @@ def _section_alignment_factors(source_basis_id, target_basis_id, alpha):
     k = _basis_sample_point_cached(source_basis_id, alpha)
     return tuple(
         (index, cispi(-2 * sum(k[d] * delta[d] for d in range(len(k)))))
-        for index, delta in zip(indices, deltas, strict=True)
+        for index, delta in _compat.strict_zip(indices, deltas)
     )
 
 
@@ -1097,7 +1098,7 @@ def section_aligned_character_pairs(
     except ValueError as exc:
         raise ValueError(f"{context}: {exc}") from exc
     return [(source_values[i] * phase, value)
-            for (i, phase), value in zip(factors, target_values, strict=True)]
+            for (i, phase), value in _compat.strict_zip(factors, target_values)]
 
 
 def exact_subduction_count_projective(
@@ -3703,7 +3704,7 @@ def _reciprocal_shift_twist_is_little_group_character_cached(
 
 def common_deck_powers(deck, representative, candidates):
     """Certify equality modulo a single cyclic action, not an orbitwise relabelling."""
-    from math import lcm
+    from tqc._compat import lcm
     n = len(deck)
     if any(sorted(p) != list(range(n)) for p in (deck, representative, *candidates)):
         raise ValueError("Expected bijective transport")
@@ -3842,7 +3843,7 @@ def common_point_branch_payload(
     def incidence_candidates(point, cell, alpha, shift, pg):
         if not direct_nested:
             return cell_branch_candidates_at_common_point(point, cell, alpha, shift, pg)
-        if any((x + t - y) != 0 for x, t, y in zip(cell.basis.kv.sample_point(alpha), shift, point, strict=True)):
+        if any((x + t - y) != 0 for x, t, y in _compat.strict_zip(cell.basis.kv.sample_point(alpha), shift, point)):
             raise ValueError(f"cell {cell.label} is not at the requested common point")
         identity = list(range(len(cell.basis.irreps)))
         return [dict(basis=cell.basis, kv=cell.basis.kv, operation=cell.k_label_map_operation,
@@ -3981,7 +3982,7 @@ def common_point_branch_payload(
             # Matrix elements are inner products on the unitary subgroup.
             # A magnetic coirrep need not have norm one on that subgroup.
             m = []
-            for row,t in zip(reference_matrix,target_cell.basis.irreps,strict=True):
+            for row,t in _compat.strict_zip(reference_matrix,target_cell.basis.irreps):
                 norm = projective_character_normalization(t)
                 vals = t.characters_zero
                 if abs(sum(abs(x)**2 for x in vals) - norm*len(vals)) > 1e-6 * len(vals):
@@ -3990,7 +3991,7 @@ def common_point_branch_payload(
                 if remainder:
                     raise ValueError("noninteger subduction multiplicity")
                 m.append(n)
-            if min(m) < 0 or sum(n*t.rep_degree for n,t in zip(m,target_cell.basis.irreps,strict=True)) != ir.rep_degree:
+            if min(m) < 0 or sum(n*t.rep_degree for n,t in _compat.strict_zip(m,target_cell.basis.irreps)) != ir.rep_degree:
                 raise ValueError("generic restriction violates nonnegativity or dimension")
     equivalent_pairs = []
     for record in selected_matrix_records[1:]:

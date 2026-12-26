@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.11', '3.12', '3.13', '3.14']
+        python: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13', '3.13t', '3.14', '3.14t', '3.15', '3.15t']
         image: [manylinux2014, manylinux_2_28]
     steps:
       - uses: actions/checkout@v6
@@ -69,22 +69,43 @@ jobs:
           path: srcdist
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python }}
+          python-version: '3.12'
       - name: Build wheel from the source distribution
         env:
+          TARGET: ${{ matrix.python }}
           CIBW_MANYLINUX_X86_64_IMAGE: ${{ matrix.image }}
         shell: bash
         run: |
-          python -m pip install cibuildwheel==3.4.1 twine
+          # The legacy builder still provides cp38 and the experimental 3.13t ABI.
+          builder=3.4.1
+          if [[ "$TARGET" == 3.15* ]]; then builder=4.4.0; fi
+          python -m pip install "cibuildwheel==$builder" twine
           tar -xzf srcdist/*.tar.gz -C srcdist
-          export CIBW_BUILD="$(python -c 'import sys; print("cp%d%d-manylinux_x86_64" % sys.version_info[:2])')"
+          export CIBW_BUILD="cp${TARGET/./}-manylinux_x86_64"
+          if [[ "$TARGET" == 3.13t ]]; then export CIBW_ENABLE=cpython-freethreading; fi
           python -m cibuildwheel --platform linux --output-dir wheelhouse srcdist/irssg-*/ 2>&1 | tee "$RUNNER_TEMP/wheel.log"
           python -m twine check --strict wheelhouse/*.whl
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
       - name: Install wheel in an isolated environment
+        env:
+          TARGET: ${{ matrix.python }}
         shell: bash
         run: |
           python -m venv "$RUNNER_TEMP/verify"
           source "$RUNNER_TEMP/verify/bin/activate"
+          python - <<'PY'
+          import os, sys, sysconfig
+          abi = "%d.%d" % sys.version_info[:2] + ("t" if sysconfig.get_config_var("Py_GIL_DISABLED") else "")
+          print(sys.version, abi)
+          assert abi == os.environ["TARGET"]
+          PY
+          python -m pip install --upgrade pip
+          if [[ "$TARGET" == *t || "$TARGET" == 3.15 ]]; then
+            sudo apt-get update
+            sudo apt-get install -y libhdf5-dev libxml2-dev libxslt1-dev
+          fi
           python -m pip install wheelhouse/*.whl 2>&1 | tee "$RUNNER_TEMP/install.log"
           python -m pip check
       - name: Test the installed package and the repository examples
@@ -99,7 +120,10 @@ jobs:
           for stage in examples unit install wheel; do
             log="$RUNNER_TEMP/$stage.log"
             if [[ -s "$log" ]]; then
-              echo "::error::$stage: $(tail -c 2300 "$log" | tr '\n' ' ')"
+              echo "::error::$stage: $(tail -c 3300 "$log" | tr '\n' ' ')"
+              grep -Ei 'error:|failed building wheel|not supported|requires python|ModuleNotFoundError|AssertionError' "$log" | tail -8 | cut -c1-300 | while read -r line; do
+                echo "::error::$line"
+              done || true
               break
             fi
           done

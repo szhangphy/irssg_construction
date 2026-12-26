@@ -6,6 +6,7 @@ induced columns must equal ker C's dimension. Then sat(A) = ker_Z(C), so the
 Smith factors of A directly give the quotient. All nonnegative subvectors
 are enumerated in rational pivot coordinates with exact integer tests.
 """
+from tqc import _compat
 import sys,math,hashlib,time,os,gzip,traceback,json,itertools
 from collections import Counter
 from functools import lru_cache
@@ -49,8 +50,8 @@ def types(W,A,v,E,raw):
     assert J
     T=T[:,J]
     H=H[:,J]
-    denom=math.lcm(*(int(x.q) for x in T))
-    scale=math.lcm(*(int(x.q) for x in H))
+    denom=_compat.lcm(*(int(x.q) for x in T))
+    scale=_compat.lcm(*(int(x.q) for x in H))
     L=[[(i,int(denom*x)) for i,x in enumerate(row) if x] for row in T.tolist()]
     F=[[(i,int(scale*x)) for i,x in enumerate(row) if x] for row in H.tolist()]
     bounds=[v[pivots[i]] for i in J]
@@ -128,7 +129,7 @@ def evaluate(g,s,obj):
     diag=[abs(int(x)) for x in smith_normal_form(hermite_normal_form(A),domain=ZZ).diagonal() if x]
     assert len(diag)==rank
     actual=dict(d_CR=rank,d_BR=rank,SI='x'.join(str(d) for d in diag if d>1) or '0',
-        nu_CR=math.gcd(*map(int,F)),nu_BR=math.gcd(*D.values()),nu_P=math.gcd(*mult.values()))
+        nu_CR=_compat.gcd(*map(int,F)),nu_BR=_compat.gcd(*D.values()),nu_P=_compat.gcd(*mult.values()))
     raw={tuple(int(x) for x in column) for column in zip(*U)}
     reps={}
     for rec in obj['branch']['ebr_sources']:

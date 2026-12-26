@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import sympy as sp
-from sympy.matrices.normalforms import hermite_normal_form, smith_normal_decomp
+from sympy.matrices.normalforms import hermite_normal_form
+from tqc._smith import smith_normal_decomp
 
 
 if hasattr(sys, "set_int_max_str_digits"):

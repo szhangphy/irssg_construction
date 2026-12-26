@@ -19,6 +19,7 @@ Dependencies:
 """
 from __future__ import annotations
 
+from tqc import _compat
 import argparse
 from collections import Counter
 import json
@@ -84,7 +85,7 @@ FRACTION_MAX_DEN = 72
 # --- optional sympy SNF (import once) ----------------------------------------
 try:
     import sympy as _sp  # type: ignore
-    from sympy.matrices.normalforms import smith_normal_decomp as _smith_normal_decomp  # type: ignore
+    from tqc._smith import smith_normal_decomp as _smith_normal_decomp  # type: ignore
 
     _HAVE_SYMPY_SNF = True
 except Exception:
@@ -358,7 +359,7 @@ def smith_normal_form(mat_int: List[List[int]]) -> Tuple[List[List[int]], List[L
 def lcm_for_fractions(values: Iterable[Fraction]) -> int:
     lcm = 1
     for v in values:
-        lcm = abs(math.lcm(lcm, v.denominator))
+        lcm = abs(_compat.lcm(lcm, v.denominator))
     return lcm
 
 
@@ -1172,7 +1173,7 @@ def primitive_int_vec(vec: Sequence[Fraction]) -> Tuple[int, int, int]:
     vals = [Fraction(v) for v in vec]
     lcm = 1
     for v in vals:
-        lcm = abs(math.lcm(lcm, v.denominator))
+        lcm = abs(_compat.lcm(lcm, v.denominator))
     ints = [int(v * lcm) for v in vals]
     nonzero = [abs(x) for x in ints if x != 0]
     if nonzero:
@@ -2562,7 +2563,7 @@ def _axis_direction_label(vec: np.ndarray, tol: float = 1e-6) -> Tuple[Optional[
     rounded = np.rint(scaled).astype(int)
     if np.allclose(scaled, rounded, atol=0.08):
         nonzero = [abs(int(v)) for v in rounded if int(v) != 0]
-        gcd = math.gcd(*nonzero) if nonzero else 1
+        gcd = _compat.gcd(*nonzero) if nonzero else 1
         if gcd:
             rounded = (rounded // gcd).astype(int)
         parts = []

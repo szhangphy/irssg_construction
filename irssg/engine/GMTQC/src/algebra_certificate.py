@@ -1,4 +1,5 @@
 """Reconstruct the twisted group algebra without calling the representation code."""
+from tqc import _compat
 from fractions import Fraction as F
 import numpy as np
 import math
@@ -7,7 +8,7 @@ TOL=1e-4
 def grid(x):
     a=np.asarray(x)
     z=[F(str(v)) for v in a.flat]
-    den=math.lcm(*(v.denominator for v in z))
+    den=_compat.lcm(*(v.denominator for v in z))
     assert den<1000000
     return np.array([int(v*den) for v in z],dtype=np.int64).reshape(a.shape),den
 def complex_array(x):

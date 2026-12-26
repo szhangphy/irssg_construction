@@ -109,7 +109,7 @@ def orientations(q,P):
     # screw components are sampled only modulo the H translation lattice.
     # Common origin is irrelevant: the torus solve already covers it.
     from fractions import Fraction
-    from math import lcm
+    from tqc._compat import lcm
     denom=1
     for R,t in zip(q['RotC'],q['TauC']):
         y=T@t+(ident-T@R@np.linalg.inv(T))@q['original_shift']

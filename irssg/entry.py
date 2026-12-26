@@ -1,4 +1,5 @@
 """IRSSG launchers. Catalogue indices are not material-operation indices."""
+from tqc import _compat
 import argparse
 import hashlib
 import json
@@ -28,7 +29,7 @@ def fresh(s):
     p=Path(s).absolute()
     if p.is_symlink() or p.exists():
         raise FileExistsError(p)
-    if p.resolve().is_relative_to(PKG):
+    if _compat.is_relative_to(p.resolve(), PKG):
         raise ValueError('Output inside package')
     return p
 
@@ -140,7 +141,7 @@ def main():
         a=p.parse_args(arg[1:])
         case=a.case.resolve(strict=True)
         out=fresh(a.output)
-        if out.resolve().is_relative_to(case):
+        if _compat.is_relative_to(out.resolve(), case):
             raise ValueError('Choose a new output outside the input case')
         n=analysis()
         if mode=='--export-table':

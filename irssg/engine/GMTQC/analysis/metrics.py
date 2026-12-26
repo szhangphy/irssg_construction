@@ -1,6 +1,6 @@
 """Compute invariants and check the complete positive BR reductions."""
 from positive import split_patterns,lift_basis
-from math import gcd
+from tqc._compat import gcd
 import sympy as sp
 import compute_topological_indicator as si
 

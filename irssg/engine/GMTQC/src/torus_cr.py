@@ -1,4 +1,5 @@
 """Compatibility on connected affine subtori, without choosing band paths."""
+from tqc import _compat
 from collections import Counter
 from fractions import Fraction
 from functools import lru_cache
@@ -18,7 +19,7 @@ def chars(b):
     return np.array([r.characters_zero for r in b.irreps], dtype=complex)
 
 def dot(x,y):
-    return sum(a*b for a,b in zip(x,y,strict=True))
+    return sum(a*b for a,b in _compat.strict_zip(x,y))
 
 def restrict(b, target, shift):
     """b is at k+G; subtract G to express it in the target projective section."""
@@ -27,7 +28,7 @@ def restrict(b, target, shift):
           'missing magnetic subgroup')
     cols = [i[v] for v in target.little_group_operation_indices]
     check(all(b.little_group_ops[j].translation == op.translation
-              for j,op in zip(cols,target.little_group_ops,strict=True)), 'section mismatch')
+              for j,op in _compat.strict_zip(cols,target.little_group_ops)), 'section mismatch')
     phase = np.exp(-2j*np.pi*np.array([float(dot(shift,op.translation)%1) for op in target.little_group_ops]))
     X = chars(b)[:,cols] * phase
     Y = chars(target)
@@ -106,7 +107,7 @@ def generate_c_from_exported_data(raw, *, msg_pkl=None, include_web_display=Fals
                 if x.nfree>y.nfree or not affine_kset_subset_mod_reciprocal(k,t):
                     continue
                 N=normals[y.label]
-                d=[a-z for a,z in zip(k.constant_vector,t.constant_vector,strict=True)]
+                d=[a-z for a,z in _compat.strict_zip(k.constant_vector,t.constant_vector)]
                 G=solve_integer_shift_from_annihilator(N,d)
                 check(G is not None and all(dot(row,d)==dot(row,G) for row in N),'no exact lift',k,t)
                 if x.nfree < y.nfree:

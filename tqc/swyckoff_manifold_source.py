@@ -8,6 +8,7 @@ It does not decide the paper-layer maximal/direct/independent path families.
 """
 from __future__ import annotations
 
+from tqc import _compat
 import importlib.util
 import io
 import itertools
@@ -27,7 +28,7 @@ from exact_affine_core import (
     solve_integer_shift_from_annihilator,
     solve_rational_linear_or_none,
 )
-from sympy.matrices.normalforms import smith_normal_decomp
+from tqc._smith import smith_normal_decomp
 from sympy.parsing.sympy_parser import (
     implicit_multiplication_application,
     parse_expr,
@@ -454,7 +455,7 @@ def _primitive_parameter_period(
 ) -> Fraction:
     denominator_lcm = 1
     for value in direction:
-        denominator_lcm = math.lcm(denominator_lcm, value.denominator)
+        denominator_lcm = _compat.lcm(denominator_lcm, value.denominator)
     integer_direction = [int(value * denominator_lcm) for value in direction]
     common = 0
     for value in integer_direction:
@@ -837,9 +838,9 @@ def _clear_rational_parameter_system(
     scale = 1
     for row in matrix:
         for value in row:
-            scale = math.lcm(scale, value.denominator)
+            scale = _compat.lcm(scale, value.denominator)
     for value in rhs:
-        scale = math.lcm(scale, value.denominator)
+        scale = _compat.lcm(scale, value.denominator)
     integer_matrix = [
         [int(value * scale) for value in row]
         for row in matrix

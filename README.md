@@ -24,7 +24,12 @@ give the indicator of a particular set of occupied bands.
 
 ## Installation
 
-This branch builds IRSSG 1.1.0rc1 for Linux x86-64 and CPython 3.11–3.14.
+The IRSSG 1.1.0rc1 build matrix targets Linux x86-64 and CPython 3.8–3.15,
+including separate experimental 3.13t, 3.14t and 3.15t jobs. Check the
+Actions results for available wheels. An ABI with the t suffix does not
+guarantee GIL-free execution in native dependencies.
+Python 3.8 uses SymPy 1.13.3 with the Smith decomposition from 1.14.0
+([license](tqc/SYMPY-LICENSE.txt)). Prefer a maintained Python release.
 Use a fresh virtual environment. From the root of a Git checkout or unpacked
 source distribution, with a C compiler, GNU Fortran and the LAPACK and BLAS
 development libraries installed:

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import sympy as sp
-from sympy.matrices.normalforms import smith_normal_decomp
+from tqc._smith import smith_normal_decomp
 
 from exact_affine_core import (
     KVecData,

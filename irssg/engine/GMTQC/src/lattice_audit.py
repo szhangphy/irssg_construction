@@ -1,5 +1,5 @@
 """Independent integer-lattice certificates for the exact manifold system."""
-from math import gcd
+from tqc._compat import gcd
 import sympy as sp
 from sympy.matrices.normalforms import hermite_normal_form
 

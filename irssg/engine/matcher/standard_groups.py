@@ -157,7 +157,7 @@ def sign_gauge(source_factor,target_factor,mul,fixed=None):
         if not bits and rhs:return None
     answer=0
     for p,(bits,rhs) in sorted(pivots.items()):
-        if ((bits&answer).bit_count()%2)^rhs:answer|=1<<p
+        if (bin(bits&answer).count('1')%2)^rhs:answer|=1<<p
     signs=np.array([-1 if answer&(1<<i) else 1 for i in range(n)])
     if not np.array_equal(source_factor,target_factor*signs[:,None]*signs[None,:]*signs[mul]):
         raise ValueError('Cochain readback failed')

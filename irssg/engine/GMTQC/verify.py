@@ -1,4 +1,5 @@
 """Check all distributed files against SHA256SUMS before loading the catalogue."""
+from tqc import _compat
 from pathlib import Path
 from hashlib import sha256
 base=Path(__file__).resolve().parent
@@ -6,7 +7,7 @@ seen=set()
 for line in (base/'SHA256SUMS').read_text().splitlines():
     digest,name=line.split('  ',1)
     path=base/name
-    if name in seen or not path.resolve().is_relative_to(base) or path.is_symlink():
+    if name in seen or not _compat.is_relative_to(path.resolve(), base) or path.is_symlink():
         raise ValueError(name)
     seen.add(name)
     if sha256(path.read_bytes()).hexdigest()!=digest:

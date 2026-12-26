@@ -11,6 +11,7 @@ PhysRevE.96.023310, Sec. II.A-II.C:
 """
 from __future__ import annotations
 
+from tqc import _compat
 from dataclasses import dataclass
 from fractions import Fraction
 from math import gcd
@@ -437,23 +438,23 @@ def _paper_codim_one_quotient_period_shift(path_affine_uid: str, endpoint_affine
                 normals = rational_nullspace_basis(list(map(list, zip(*endpoint_matrix))))
                 for normal in normals:
                     axis = rational_row_to_int(normal)
-                    weights = [sum(x*y for x,y in zip(axis,u,strict=True)) for u in candidates]
+                    weights = [sum(x*y for x,y in _compat.strict_zip(axis,u)) for u in candidates]
                     if not any(weights):
                         continue
                     generator = [Fraction(0)] * 3
                     step = 0
-                    for n, vec in zip(weights, candidates, strict=True):
+                    for n, vec in _compat.strict_zip(weights, candidates):
                         assert n.denominator == 1
                         if not n:
                             continue
                         a, b, h = map(int, gcdex(step, int(n)))
-                        generator = [a*x + b*y for x,y in zip(generator,vec,strict=True)]
+                        generator = [a*x + b*y for x,y in _compat.strict_zip(generator,vec)]
                         step = h
                     if not step or _paper_shift_lies_in_affine_period(endpoint_affine_uid, generator):
                         raise ValueError("invalid quotient period")
-                    for vec, n in zip(candidates, weights, strict=True):
+                    for vec, n in _compat.strict_zip(candidates, weights):
                         m = n / step
-                        rest = [x - m*y for x,y in zip(vec,generator,strict=True)]
+                        rest = [x - m*y for x,y in _compat.strict_zip(vec,generator)]
                         if m.denominator != 1 or not _paper_shift_lies_in_affine_period(endpoint_affine_uid, rest):
                             raise ValueError("period generator does not span the quotient")
                     return generator

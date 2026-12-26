@@ -1,4 +1,5 @@
 """Standard SSG cells from a verified affine map. All coordinates act on columns."""
+from tqc import _compat
 from itertools import combinations_with_replacement
 from pathlib import Path
 import hashlib
@@ -112,7 +113,7 @@ def _match(actual, target, index):
     counts = np.zeros(len(R), int)
     residual = np.zeros(3)
     assignment = []
-    for r, v, u in zip(*actual, strict=True):
+    for r, v, u in _compat.strict_zip(*actual):
         dist = np.array([np.max(abs(R-r), axis=(1,2)),
                          np.max(abs(delta(t-v)), axis=1),
                          np.max(abs(U-u), axis=(1,2))])

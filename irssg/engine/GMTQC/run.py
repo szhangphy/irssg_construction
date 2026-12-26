@@ -1,4 +1,5 @@
 """Group-level GMTQC. Use a new output directory for every run."""
+from tqc import _compat
 import sys
 sys.dont_write_bytecode = True
 import argparse
@@ -35,10 +36,10 @@ def main():
     p.add_argument('-j', type=int, default=1, help='concurrent groups')
     p.add_argument('--plan-only', action='store_true', help='verify inputs and write plan only')
     a = p.parse_args()
-    if not __debug__ or a.j < 1 or sys.version_info < (3,11):
-        p.error('Use Python >= 3.11 without optimization and a positive worker count')
+    if not __debug__ or a.j < 1 or sys.version_info < (3,8):
+        p.error('Use Python >= 3.8 without optimization and a positive worker count')
     out = a.output.resolve()
-    if out.exists() or out.is_relative_to(ROOT):
+    if out.exists() or _compat.is_relative_to(out, ROOT):
         p.error('Choose a NEW path outside the package')
     import verify
     from fresh import job, sectors

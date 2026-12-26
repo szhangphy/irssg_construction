@@ -2,6 +2,7 @@
 """Classify spin-group topology directly from a magnetic POSCAR or mcif file."""
 from __future__ import annotations
 
+from tqc import _compat
 import argparse
 import contextlib
 import html
@@ -2260,7 +2261,7 @@ def _component_band_trails(
     odd_nodes = sorted((node for node, value in degree.items() if value % 2), key=_band_node_sort_key)
     fake_edges: set[int] = set()
     fake_edge_id = -1
-    for left, right in zip(odd_nodes[0::2], odd_nodes[1::2], strict=True):
+    for left, right in _compat.strict_zip(odd_nodes[0::2], odd_nodes[1::2]):
         edge_endpoints[fake_edge_id] = (left, right)
         fake_edges.add(fake_edge_id)
         fake_edge_id -= 1

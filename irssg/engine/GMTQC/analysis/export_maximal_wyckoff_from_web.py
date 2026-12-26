@@ -15,7 +15,7 @@ from typing import Any
 import sympy as sp
 from sympy.polys.domains import ZZ
 from sympy.polys.matrices import DomainMatrix
-from sympy.polys.matrices.normalforms import smith_normal_decomp
+from tqc._smith import domain_smith as smith_normal_decomp
 
 import swyckoff_r as SWR
 from msg_ops_source import (

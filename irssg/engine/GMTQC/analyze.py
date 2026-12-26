@@ -1,4 +1,5 @@
 """Convert freshly computed groups to the physical branches used for Tables S11-S16."""
+from tqc import _compat
 import json, pickle, sys
 from fractions import Fraction
 from pathlib import Path
@@ -50,7 +51,7 @@ def analyze(path,g,entry):
         result["position_equivalences"]=aliases
         mult={x['letter']:x['multiplicity'] for x in real['wyckoff_positions']}
         bysource={(a['wyckoff_letter'],a['site_irrep']):v for a,v in
-                   zip(raw['atomic_generators'],raw['atomic_generator_columns_in_variables'],strict=True)}
+                   _compat.strict_zip(raw['atomic_generators'],raw['atomic_generator_columns_in_variables'])}
         vectors=[];dims=[];sources=[];seen={}
         for item in result['records']:
             if not item['maximal_position'] or item['status']=='composite_witness':continue

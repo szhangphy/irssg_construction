@@ -1,5 +1,5 @@
 """Site orbits on the primitive lattice, not momentum-space fingerprints."""
-from math import gcd
+from tqc._compat import gcd
 from export_maximal_wyckoff_from_web import affine_specialization_holds
 def classes(real,ops):
     positions=real['wyckoff_positions']
