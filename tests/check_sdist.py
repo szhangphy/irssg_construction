@@ -8,7 +8,7 @@ import tempfile
 with tempfile.TemporaryDirectory() as folder:
     with tarfile.open(sys.argv[1], "r:gz") as archive:
         archive.extractall(folder, filter="data")
-    base, = Path(folder).iterdir()
+    base, = Path(folder).resolve().iterdir()
     engine = base / "irssg/engine"
     if (base / "irssg/data/atomic_basis").exists() or any(base.rglob("*.so")):
         raise ValueError("Private calculation data or prebuilt library in source archive")
