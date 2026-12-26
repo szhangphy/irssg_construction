@@ -1,12 +1,12 @@
 # Keep release tarballs free of repository tooling and precompiled objects.
-.codex export-ignore
-.github export-ignore
-skills export-ignore
-tools export-ignore
-deplicate_rep.py export-ignore
-constraints.txt export-ignore
+/.codex export-ignore
+/.github export-ignore
+/skills export-ignore
+/tools export-ignore
+/deplicate_rep.py export-ignore
+/constraints.txt export-ignore
 **/__pycache__ export-ignore
 *.pyc export-ignore
 *.so export-ignore
 # Example inputs are available separately in the Git checkout.
-test export-ignore
+/test export-ignore
